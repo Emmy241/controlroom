@@ -1,0 +1,51 @@
+# ControlRoom — Cyber Risk & Control Assurance Workspace
+
+A lightweight workspace that connects business assets, risks, controls, assessments, evidence and remediation, so that every assurance claim traces back to records. **A control is not effective merely because a policy document exists.** Effectiveness is derived from completed tests and current evidence, never typed in.
+
+> **Status: M0 (foundation).**
+> * **Stack:** Docker Compose with `db`, `migrate`, `api` and `web`. Every container is hardened: non-root, read-only root filesystem, `cap_drop: ALL`, `no-new-privileges`.
+> * **No outbound traffic:** the API sits on an internal network with no egress. CI proves it with TCP probes plus a positive control.
+> * **Fail-fast configuration** (`CONTROLROOM_` prefix): weak or placeholder secrets are refused, and error messages never echo values.
+> * **Probes and logging:** health and readiness probes, JSON logs with a request ID, and a redactor for secrets in logs.
+> * **Least-privilege database role from day one (ADR-004).** The API connects as a role that owns nothing and cannot change the schema. This is tested and re-checked live in CI.
+> * **Hardened database image:** Postgres 17.11 by digest, patched packages, no `gosu`, runs as `postgres`. Trivy scans every image.
+>
+> Accounts and workspaces arrive in M1, then assets, risks and controls (M2), the risk matrix (M3), evidence (M4), assessments (M5), remediation and acceptance (M6), reports (M7), finding import (M8) and release hardening (M9). See [PLAN.md](PLAN.md).
+
+## Quick start
+
+You need Docker with Compose v2.
+
+```bash
+cp .env.example .env
+# Fill in every empty value. Generate each secret with:
+#   python -c "import secrets; print(secrets.token_urlsafe(48))"
+docker compose up -d --build
+curl http://127.0.0.1:8080/api/readyz
+# {"status":"ready","checks":{"database":"ok"}}
+```
+
+Open <http://127.0.0.1:8080>.
+
+## Principles
+
+* **Derived, not declared:** control effectiveness comes from test records and evidence. `Not tested`, stale and expired results never show as effective (ADR-005, M5).
+* **Honest ratings:** an ordinal 5×5 matrix with rationale and append-only history. No multiplied score is presented as a probability (ADR-006).
+* **Evidence you can rely on:** private storage, upload restrictions, SHA-256 at upload, immutable versions and re-verification. The hash supports integrity; it does not prove authenticity (ADR-003, M4).
+* **Separation of duties:** risk acceptance and remediation closure need an approver other than the requester or owner (M6).
+* **No compliance claims:** framework mappings are indicative only (ADR-009).
+
+## Documentation
+
+* [Architecture](docs/architecture.md)
+* [Threat model](docs/threat-model.md)
+* [Limitations](docs/limitations.md)
+* [Wireframes](docs/wireframes.md)
+* ADRs:
+  * [001 No scheduler](docs/adr/001-no-scheduler.md)
+  * [002 Sessions and CSRF](docs/adr/002-sessions-and-csrf.md)
+  * [004 Least-privilege DB role](docs/adr/004-least-privilege-db-role.md)
+  * [006 Ordinal risk matrix](docs/adr/006-ordinal-risk-matrix.md)
+  * [009 Framework catalog licensing](docs/adr/009-framework-catalog-licensing.md)
+
+All data is synthetic. ControlRoom connects to nothing outside its own stack.

@@ -171,3 +171,128 @@ export function formatTimestamp(iso: string): string {
     timeZoneName: "short",
   });
 }
+
+// --- The register (M2) ---------------------------------------------------------------------
+
+export type AssetKind =
+  "business_service" | "application" | "data_store" | "infrastructure" | "third_party";
+export type Classification = "public" | "internal" | "confidential" | "restricted";
+export type Treatment = "mitigate" | "accept" | "transfer" | "avoid";
+export type RiskStatus = "draft" | "open" | "accepted" | "closed";
+export type ControlType = "preventive" | "detective" | "corrective";
+export type ControlNature = "manual" | "automated" | "hybrid";
+export type ControlFrequency =
+  "continuous" | "per_event" | "daily" | "weekly" | "monthly" | "quarterly" | "annually";
+export type ControlStatus = "active" | "retired";
+
+export interface Page<T> {
+  items: T[];
+  total: number;
+}
+
+export interface Owner {
+  user_id: string;
+  display_name: string;
+  is_member: boolean;
+}
+
+interface RegisterEntity {
+  id: string;
+  ref: string;
+  owner: Owner;
+  archived_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AssetBrief {
+  id: string;
+  ref: string;
+  name: string;
+  kind: AssetKind;
+  archived: boolean;
+}
+
+export interface RiskBrief {
+  id: string;
+  ref: string;
+  title: string;
+  status: RiskStatus;
+  archived: boolean;
+}
+
+export interface ControlBrief {
+  id: string;
+  ref: string;
+  title: string;
+  status: ControlStatus;
+  archived: boolean;
+}
+
+export interface Asset extends RegisterEntity {
+  kind: AssetKind;
+  name: string;
+  description: string;
+  classification: Classification;
+  criticality: number;
+}
+
+export interface AssetDetail extends Asset {
+  depends_on: AssetBrief[];
+  depended_on_by: AssetBrief[];
+  risks: RiskBrief[];
+}
+
+export interface Risk extends RegisterEntity {
+  title: string;
+  scenario: string;
+  threat: string;
+  vulnerability: string;
+  impact_description: string;
+  treatment: Treatment;
+  status: RiskStatus;
+  review_date: string;
+}
+
+export interface RiskDetail extends Risk {
+  assets: AssetBrief[];
+  controls: (ControlBrief & { note: string })[];
+}
+
+export interface RiskHistoryEntry {
+  field: string;
+  before: string | null;
+  after: string | null;
+  actor_user_id: string | null;
+  changed_at: string;
+}
+
+export interface Control extends RegisterEntity {
+  title: string;
+  statement: string;
+  objective: string;
+  type: ControlType;
+  nature: ControlNature;
+  frequency: ControlFrequency;
+  status: ControlStatus;
+}
+
+export interface FrameworkRef {
+  id: number;
+  framework: "NIST-CSF" | "ISO27001";
+  framework_version: string;
+  ref_id: string;
+  label: string;
+}
+
+export interface Mapping {
+  id: string;
+  framework_ref: FrameworkRef;
+  rationale: string;
+}
+
+export interface ControlDetail extends Control {
+  mappings: Mapping[];
+  mapping_disclaimer: string;
+  risks: RiskBrief[];
+}

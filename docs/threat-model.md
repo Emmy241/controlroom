@@ -1,6 +1,6 @@
 # Threat model
 
-Version 0.2 (M1). Updated every milestone. The status column says where a control is implemented and which test proves it. A control without a test is listed as planned, never as done.
+Version 0.3 (M2). Updated every milestone. The status column says where a control is implemented and which test proves it. A control without a test is listed as planned, never as done.
 
 ## Assets
 
@@ -23,10 +23,10 @@ Version 0.2 (M1). Updated every milestone. The status column says where a contro
 
 | # | Threat | Control | Status |
 |---|---|---|---|
-| T1 | Cross-workspace read/write | Membership-only role resolution, 404 for non-members, workspace-filtered repositories | ✅ M1 (`test_authz_matrix.py`: every workspace route × 7 caller types (anonymous, non-member, another workspace's owner, viewer, contributor, assessor, owner), no existence oracle, no mutation on denial, a route-coverage guard; `test_audit.py::test_workspace_audit_endpoint_is_scoped_to_workspace`). Grows every milestone. |
-| T2 | Mass assignment of derived or privileged fields | `StrictModel extra=forbid`; no `effectiveness`, `workspace_id`, `status`, `is_demo` or `decided_by` in input models | ✅ M1 for accounts and membership (`test_mass_assignment.py`: smuggled `workspace_id`, `is_demo`, `user_id`, role and permission claims → 422, nothing written). Extended as each entity arrives. |
+| T1 | Cross-workspace read/write | Membership-only role resolution, 404 for non-members, workspace-filtered repositories | ✅ M1–M2 (`test_authz_matrix.py`: every workspace route × 7 caller types, no existence oracle, no mutation on denial (now including the register lists), a route-coverage guard; `test_register.py`: a foreign asset or control ID on your own risk is 404 with no row written, and composite foreign keys refuse a cross-workspace link even when the service is bypassed). |
+| T2 | Mass assignment of derived or privileged fields | `StrictModel extra=forbid`; no `effectiveness`, `workspace_id`, `status`, `is_demo` or `decided_by` in input models | ✅ M1–M2 (`test_mass_assignment.py`; `test_register.py::test_derived_and_privileged_risk_fields_cannot_be_set`: `status=accepted`, `ref`, `workspace_id`, `archived_at`, `effectiveness` → 422). Extended as each entity arrives. |
 | T3 | Session theft, CSRF, fixation, brute force | ADR-002 | ✅ M1 (`test_auth.py`: rotation on login, rate limits per account and IP, identical 401s, CSRF missing/invalid, foreign Origin; `test_security_primitives.py`; Playwright cross-origin login check) |
-| T4 | Audit or rating-history alteration | Append-only triggers plus a least-privilege runtime role (ADR-004) | ✅ M1 for the audit trail: `test_audit.py::test_audit_table_is_append_only_even_for_owner`, `test_db_roles.py`, and a CI step where the runtime role is refused DELETE, TRUNCATE and DISABLE TRIGGER on `audit_events`. Rating history in M3. |
+| T4 | Audit or rating-history alteration | Append-only triggers plus a least-privilege runtime role (ADR-004) | ✅ M1 for the audit trail (`test_audit.py::test_audit_table_is_append_only_even_for_owner`, `test_db_roles.py`, CI live check). ✅ M2 for `risk_field_history` (append-only trigger plus runtime grants; `test_db_roles.py::test_runtime_role_cannot_tamper_with_history_or_catalog`). Ratings in M3. |
 | T5 | False assurance: an untested or expired control reported as effective | Derived effectiveness (ADR-005), DB CHECKs, expiry, report counting rules | Planned M5, M7 |
 | T6 | Misleading risk score | Ordinal bands, no L×I, required rationale, matrix versioning (ADR-006) | Planned M3 |
 | T7 | Evidence swapped after sign-off | Immutable versions, tests bound to version and SHA-256, re-verification, integrity flag on dependants | Planned M4, M5 |
@@ -40,7 +40,7 @@ Version 0.2 (M1). Updated every milestone. The status column says where a contro
 | T15 | Malicious import file | Size and depth limits, strict schema, no fetching, escaped rendering, preview first | Planned M8 |
 | T16 | Imported severity misread as a risk rating | Severity stored as the tool's severity only; imports never set ratings | Planned M8 |
 | T17 | CSV or Markdown injection in exports | Formula prefixing, Markdown escaping, attachments | Planned M7 |
-| T18 | Certification or compliance overclaim | Disclaimer component; banned-word test over UI copy and report templates (ADR-009) | Planned M2, M7 |
+| T18 | Certification or compliance overclaim | Disclaimer component; banned-word test over UI copy and report templates (ADR-009) | ✅ M2 (ADR-009: indicative-only disclaimer on every mapping, rationale required, ISO labels are our own paraphrases; `test_no_compliance_claims.py` scans the API source and the web UI copy for claim words; `test_register_domain.py` checks catalog IDs and label length). Report templates in M7. |
 | T19 | User enumeration, unsafe errors, configuration leaks | Generic errors with a request ID; validation errors never echo input; configuration errors name variables, never values | ✅ M0–M1 (`test_middleware.py`, `test_config.py`, `test_input_hardening.py`, identical 401s in `test_auth.py`). Adding a member reveals whether an email has an account, to owners only (limitations). |
 | T20 | Compromised CI dependency or vulnerable image (supply chain) | SHA-pinned actions, digest-pinned images, lockfiles, Dependabot, OSV, Trivy over every image including the database, `contents: read` | ✅ M0 (CI) |
 | T21 | The API reaches the internet | `internal: true` network; ControlRoom sends no outbound traffic | ✅ M0 (CI TCP probes with a positive control) |

@@ -37,6 +37,17 @@ def pg_settings() -> Settings:
     return make_settings(database_url=url)
 
 
+def migration_head() -> str:
+    """The newest Alembic revision, so tests never hard-code it."""
+    from alembic.script import ScriptDirectory
+
+    head = ScriptDirectory.from_config(
+        alembic_config("postgresql+psycopg://unused")
+    ).get_current_head()
+    assert head is not None
+    return head
+
+
 def alembic_config(url: str) -> Config:
     cfg = Config(str(API_ROOT / "alembic.ini"))
     cfg.set_main_option("script_location", str(API_ROOT / "migrations"))
@@ -57,9 +68,13 @@ def migrated(pg_settings: Settings) -> Iterator[Database]:
 @pytest.fixture
 def database(migrated: Database) -> Database:
     # audit_events is append-only (TRUNCATE is blocked by trigger), so it is left in place;
-    # tests scope their audit assertions by the IDs they create.
+    # tests scope their audit assertions by the IDs they create. risk_field_history is
+    # append-only too, so workspaces are removed with DELETE: its rows leave only through the
+    # cascade from their risk, which the trigger allows (a TRUNCATE would be refused).
     with migrated.engine.begin() as conn:
-        conn.execute(text("TRUNCATE users, sessions, workspaces, workspace_members CASCADE"))
+        conn.execute(text("DELETE FROM workspaces"))
+        conn.execute(text("DELETE FROM sessions"))
+        conn.execute(text("DELETE FROM users"))
     return migrated
 
 

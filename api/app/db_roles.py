@@ -20,8 +20,8 @@ from sqlalchemy import Engine
 
 ROLE_NAME = re.compile(r"^[a-z_][a-z0-9_]{2,62}$")
 MIN_PASSWORD_LENGTH = 16
-APPEND_ONLY_TABLES = ("audit_events",)
-READ_ONLY_TABLES = ("alembic_version",)
+APPEND_ONLY_TABLES = ("audit_events", "risk_field_history")
+READ_ONLY_TABLES = ("alembic_version", "framework_refs")
 
 
 class RoleConfigError(ValueError):

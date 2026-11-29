@@ -76,3 +76,78 @@ test("anonymous API calls are refused; cross-origin login is refused", async ({ 
   });
   expect(login.status()).toBe(403);
 });
+
+async function selectByText(select: import("@playwright/test").Locator, text: string | RegExp) {
+  const value = await select.locator("option", { hasText: text }).first().getAttribute("value");
+  expect(value).toBeTruthy();
+  await select.selectOption(value ?? "");
+}
+
+async function signIn(page: import("@playwright/test").Page) {
+  await page.goto("/");
+  await page.getByLabel(/Email/).fill(EMAIL);
+  await page.getByLabel(/Password/).fill(PASSWORD);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+}
+
+test("create an asset, a risk and a control, link them and map the control", async ({ page }) => {
+  const tag = Date.now().toString(36);
+  await signIn(page);
+
+  await page.getByRole("link", { name: "Assets", exact: true }).click();
+  await page.getByRole("button", { name: "New asset" }).click();
+  const assetForm = page.getByRole("form", { name: "New asset" });
+  await assetForm.getByLabel(/^Name/).fill(`Payments API ${tag}`);
+  await assetForm.getByLabel(/^Owner/).selectOption({ index: 1 });
+  await assetForm.getByRole("button", { name: "Create asset" }).click();
+  await expect(
+    page.getByRole("heading", { name: new RegExp(`Payments API ${tag}`) }),
+  ).toBeVisible();
+
+  await page.getByRole("link", { name: "Controls", exact: true }).click();
+  await page.getByRole("button", { name: "New control" }).click();
+  const controlForm = page.getByRole("form", { name: "New control" });
+  await controlForm.getByLabel(/^Title/).fill(`Object-level checks ${tag}`);
+  await controlForm.getByLabel(/^Control statement/).fill("Every handler checks ownership.");
+  await controlForm.getByLabel(/^Objective/).fill("Prevent cross-customer access.");
+  await controlForm.getByLabel(/^Owner/).selectOption({ index: 1 });
+  await controlForm.getByRole("button", { name: "Create control" }).click();
+  const mappings = page.getByRole("region", { name: "Framework references" });
+  await expect(mappings.getByText(/Indicative mapping for orientation/)).toBeVisible();
+  const mapForm = mappings.getByRole("form", { name: "Add framework reference" });
+  await mapForm.getByLabel(/Filter references/).fill("PR.AA-05");
+  await selectByText(mapForm.getByLabel(/^Reference/), /PR\.AA-05/);
+  await mapForm.getByLabel(/^Rationale/).fill("Ownership is checked on every request.");
+  await mapForm.getByRole("button", { name: "Add reference" }).click();
+  await expect(mappings.getByText("NIST CSF 2.0 PR.AA-05")).toBeVisible();
+
+  await page.getByRole("link", { name: "Risks", exact: true }).click();
+  await page.getByRole("button", { name: "New risk" }).click();
+  const riskForm = page.getByRole("form", { name: "New risk" });
+  await riskForm.getByLabel(/^Title/).fill(`Customers read each other's orders ${tag}`);
+  for (const field of ["Scenario", "Threat", "Vulnerability", "Impact"]) {
+    await riskForm.getByLabel(new RegExp(`^${field}`)).fill(`${field} for the e2e journey`);
+  }
+  await riskForm.getByLabel(/^Owner/).selectOption({ index: 1 });
+  await riskForm.getByLabel(/^Review by/).fill("2027-03-31");
+  await riskForm.getByRole("button", { name: "Create risk" }).click();
+
+  const assets = page.getByRole("region", { name: /^Assets/ });
+  await selectByText(assets.getByLabel(/Link an asset/), new RegExp(tag));
+  await assets.getByRole("button", { name: "Link" }).click();
+  await expect(assets.getByRole("link", { name: new RegExp(`Payments API ${tag}`) })).toBeVisible();
+  const controls = page.getByRole("region", { name: /^Controls/ });
+  await selectByText(controls.getByLabel(/Link a control/), new RegExp(tag));
+  await controls.getByRole("button", { name: "Link" }).click();
+  await expect(controls.getByText(/Effectiveness: Not tested/)).toBeVisible();
+
+  await page.getByRole("button", { name: "Edit" }).click();
+  await page
+    .getByRole("form", { name: "Edit risk" })
+    .getByLabel(/^Status/)
+    .selectOption("open");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  const history = page.getByRole("list", { name: "Risk history" });
+  await expect(history.getByText(/changed Status: Draft → Open/)).toBeVisible();
+});

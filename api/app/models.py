@@ -8,17 +8,23 @@ select a workspace or grant a role.
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from enum import StrEnum
 from typing import Any
 
 from sqlalchemy import (
     JSON,
+    Date,
     DateTime,
     Enum,
     ForeignKey,
+    ForeignKeyConstraint,
+    Identity,
     Index,
+    Integer,
+    SmallInteger,
     String,
+    Text,
     UniqueConstraint,
     func,
     text,
@@ -174,3 +180,270 @@ class AuditEvent(Base):
     resource_id: Mapped[str | None] = mapped_column(String(64))
     correlation_id: Mapped[str | None] = mapped_column(String(64))
     details: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+
+
+# --- The register (M2) ---------------------------------------------------------------------
+# Enumerations are stored as strings with CHECK constraints (migration 0003).
+
+
+class AssetKind(StrEnum):
+    BUSINESS_SERVICE = "business_service"
+    APPLICATION = "application"
+    DATA_STORE = "data_store"
+    INFRASTRUCTURE = "infrastructure"
+    THIRD_PARTY = "third_party"
+
+
+class Classification(StrEnum):
+    PUBLIC = "public"
+    INTERNAL = "internal"
+    CONFIDENTIAL = "confidential"
+    RESTRICTED = "restricted"
+
+
+class Treatment(StrEnum):
+    MITIGATE = "mitigate"
+    ACCEPT = "accept"
+    TRANSFER = "transfer"
+    AVOID = "avoid"
+
+
+class RiskStatus(StrEnum):
+    DRAFT = "draft"
+    OPEN = "open"
+    ACCEPTED = "accepted"  # set only by an approved risk acceptance (M6), never by a client
+    CLOSED = "closed"
+
+
+class ControlType(StrEnum):
+    PREVENTIVE = "preventive"
+    DETECTIVE = "detective"
+    CORRECTIVE = "corrective"
+
+
+class ControlNature(StrEnum):
+    MANUAL = "manual"
+    AUTOMATED = "automated"
+    HYBRID = "hybrid"
+
+
+class ControlFrequency(StrEnum):
+    CONTINUOUS = "continuous"
+    PER_EVENT = "per_event"
+    DAILY = "daily"
+    WEEKLY = "weekly"
+    MONTHLY = "monthly"
+    QUARTERLY = "quarterly"
+    ANNUALLY = "annually"
+
+
+class ControlStatus(StrEnum):
+    ACTIVE = "active"
+    RETIRED = "retired"
+
+
+class WorkspaceCounter(Base):
+    """Per-workspace human references (AST-001, RSK-001, CTL-001), allocated atomically."""
+
+    __tablename__ = "workspace_counters"
+
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("workspaces.id", ondelete="CASCADE"), primary_key=True
+    )
+    prefix: Mapped[str] = mapped_column(String(8), primary_key=True)
+    last_value: Mapped[int] = mapped_column(nullable=False)
+
+
+class _RegisterEntity:
+    """Columns shared by assets, risks and controls. `archived_at` makes archiving reversible
+    (ADR-007: archive, not delete, is the default for the register)."""
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    ref: Mapped[str] = mapped_column(String(12), nullable=False)
+    owner_user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), nullable=False)
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = _created_at()
+    updated_at: Mapped[datetime] = _created_at()
+
+
+class Asset(_RegisterEntity, Base):
+    __tablename__ = "assets"
+
+    kind: Mapped[str] = mapped_column(String(24), nullable=False)
+    name: Mapped[str] = mapped_column(String(160), nullable=False)
+    description: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    classification: Mapped[str] = mapped_column(String(16), nullable=False)
+    criticality: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+
+    owner: Mapped[User] = relationship(lazy="joined")
+
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "id", name="uq_assets_workspace_id_id"),
+        UniqueConstraint("workspace_id", "ref", name="uq_assets_ref"),
+    )
+
+
+class AssetDependency(Base):
+    __tablename__ = "asset_dependencies"
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    workspace_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
+    from_asset_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
+    to_asset_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
+    created_at: Mapped[datetime] = _created_at()
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["workspace_id", "from_asset_id"],
+            ["assets.workspace_id", "assets.id"],
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["workspace_id", "to_asset_id"],
+            ["assets.workspace_id", "assets.id"],
+            ondelete="CASCADE",
+        ),
+        UniqueConstraint("workspace_id", "from_asset_id", "to_asset_id"),
+    )
+
+
+class Risk(_RegisterEntity, Base):
+    __tablename__ = "risks"
+
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    scenario: Mapped[str] = mapped_column(Text, nullable=False)
+    threat: Mapped[str] = mapped_column(Text, nullable=False)
+    vulnerability: Mapped[str] = mapped_column(Text, nullable=False)
+    impact_description: Mapped[str] = mapped_column(Text, nullable=False)
+    treatment: Mapped[str] = mapped_column(String(12), nullable=False)
+    status: Mapped[str] = mapped_column(String(12), nullable=False)
+    review_date: Mapped[date] = mapped_column(Date, nullable=False)
+
+    owner: Mapped[User] = relationship(lazy="joined")
+
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "id", name="uq_risks_workspace_id_id"),
+        UniqueConstraint("workspace_id", "ref", name="uq_risks_ref"),
+    )
+
+
+class Control(_RegisterEntity, Base):
+    __tablename__ = "controls"
+
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    statement: Mapped[str] = mapped_column(Text, nullable=False)
+    objective: Mapped[str] = mapped_column(Text, nullable=False)
+    type: Mapped[str] = mapped_column(String(12), nullable=False)
+    nature: Mapped[str] = mapped_column(String(12), nullable=False)
+    frequency: Mapped[str] = mapped_column(String(12), nullable=False)
+    status: Mapped[str] = mapped_column(String(8), nullable=False)
+
+    owner: Mapped[User] = relationship(lazy="joined")
+
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "id", name="uq_controls_workspace_id_id"),
+        UniqueConstraint("workspace_id", "ref", name="uq_controls_ref"),
+    )
+
+
+class RiskAsset(Base):
+    __tablename__ = "risk_assets"
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    workspace_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
+    risk_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
+    asset_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
+    created_at: Mapped[datetime] = _created_at()
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["workspace_id", "risk_id"], ["risks.workspace_id", "risks.id"], ondelete="CASCADE"
+        ),
+        ForeignKeyConstraint(
+            ["workspace_id", "asset_id"], ["assets.workspace_id", "assets.id"], ondelete="CASCADE"
+        ),
+        UniqueConstraint("risk_id", "asset_id"),
+    )
+
+
+class RiskControl(Base):
+    __tablename__ = "risk_controls"
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    workspace_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
+    risk_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
+    control_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
+    note: Mapped[str] = mapped_column(String(500), nullable=False, default="")
+    created_at: Mapped[datetime] = _created_at()
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["workspace_id", "risk_id"], ["risks.workspace_id", "risks.id"], ondelete="CASCADE"
+        ),
+        ForeignKeyConstraint(
+            ["workspace_id", "control_id"],
+            ["controls.workspace_id", "controls.id"],
+            ondelete="CASCADE",
+        ),
+        UniqueConstraint("risk_id", "control_id"),
+    )
+
+
+class FrameworkRef(Base):
+    """Global, seeded, read-only catalog (ADR-009)."""
+
+    __tablename__ = "framework_refs"
+
+    id: Mapped[int] = mapped_column(Integer, Identity(), primary_key=True)
+    framework: Mapped[str] = mapped_column(String(16), nullable=False)
+    framework_version: Mapped[str] = mapped_column(String(8), nullable=False)
+    ref_id: Mapped[str] = mapped_column(String(16), nullable=False)
+    label: Mapped[str] = mapped_column(String(80), nullable=False)
+
+    __table_args__ = (UniqueConstraint("framework", "ref_id"),)
+
+
+class ControlMapping(Base):
+    __tablename__ = "control_mappings"
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    workspace_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
+    control_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
+    framework_ref_id: Mapped[int] = mapped_column(ForeignKey("framework_refs.id"), nullable=False)
+    rationale: Mapped[str] = mapped_column(String(1000), nullable=False)
+    created_at: Mapped[datetime] = _created_at()
+
+    framework_ref: Mapped[FrameworkRef] = relationship(lazy="joined")
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["workspace_id", "control_id"],
+            ["controls.workspace_id", "controls.id"],
+            ondelete="CASCADE",
+        ),
+        UniqueConstraint("control_id", "framework_ref_id"),
+    )
+
+
+class RiskFieldHistory(Base):
+    """Append-only (trigger + runtime grants). Before/after values of material fields."""
+
+    __tablename__ = "risk_field_history"
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    workspace_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
+    risk_id: Mapped[uuid.UUID] = mapped_column(nullable=False, index=True)
+    field: Mapped[str] = mapped_column(String(32), nullable=False)
+    before: Mapped[str | None] = mapped_column(String(200))
+    after: Mapped[str | None] = mapped_column(String(200))
+    actor_user_id: Mapped[uuid.UUID | None] = mapped_column()
+    changed_at: Mapped[datetime] = _created_at()
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["workspace_id", "risk_id"], ["risks.workspace_id", "risks.id"], ondelete="CASCADE"
+        ),
+    )

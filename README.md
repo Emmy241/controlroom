@@ -2,7 +2,14 @@
 
 A lightweight workspace that connects business assets, risks, controls, assessments, evidence and remediation, so that every assurance claim traces back to records. **A control is not effective merely because a policy document exists.** Effectiveness is derived from completed tests and current evidence, never typed in.
 
-> **Status: M1 (accounts, workspaces, isolation, audit).**
+> **Status: M2 (the register: assets, risks, controls, framework references).**
+> * **Assets** have owner, classification, criticality and dependencies (cycles refused). **Risks** have scenario, threat, vulnerability, impact, owner, treatment and review date. **Controls** have an internal control statement, type, nature and frequency. Risks link to assets and controls.
+> * **Isolation in two layers:** foreign IDs are 404 with nothing written, and composite foreign keys refuse cross-workspace links in the database itself.
+> * **History:** material risk changes (owner, treatment, status, review date) are kept in an append-only history with the actor. Archiving is reversible and audited.
+> * **Framework references:** NIST CSF 2.0 and ISO/IEC 27001:2022 Annex A references (our own labels for ISO) with indicative, rationale-backed mappings. They carry a fixed disclaimer, and a test scans the code and UI for compliance claims.
+> * **UI:** list, filter, sort and paginate; detail pages with links, history and mappings. `seed-demo` fills Northwind with a synthetic payments register.
+>
+> **Earlier, M1 (accounts, workspaces, isolation, audit).**
 > * **Accounts** come from the operator CLI. Sessions use a cookie with HMAC CSRF and an Origin allowlist (ADR-002), Argon2id passwords and login rate limits.
 > * **Workspaces have four roles:** viewer < contributor < assessor < owner (PLAN §1.3). Every route is checked server-side. An authorisation matrix tests every route against 7 caller types, with no existence oracle and a route-coverage guard.
 > * **Mass assignment is refused:** smuggled `workspace_id`, `is_demo` or role claims return 422.
@@ -18,7 +25,7 @@ A lightweight workspace that connects business assets, risks, controls, assessme
 > * **Least-privilege database role from day one (ADR-004).** The API connects as a role that owns nothing and cannot change the schema. This is tested and re-checked live in CI.
 > * **Hardened database image:** Postgres 17.11 by digest, patched packages, no `gosu`, runs as `postgres`. Trivy scans every image.
 >
-> Next: assets, risks and controls (M2), the risk matrix (M3), evidence (M4), assessments (M5), remediation and acceptance (M6), reports (M7), finding import (M8) and release hardening (M9). See [PLAN.md](PLAN.md).
+> Next: the risk matrix (M3), evidence (M4), assessments (M5), remediation and acceptance (M6), reports (M7), finding import (M8) and release hardening (M9). See [PLAN.md](PLAN.md).
 
 ## Quick start
 

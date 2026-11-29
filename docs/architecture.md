@@ -1,6 +1,6 @@
 # Architecture
 
-This describes ControlRoom as built so far (M1). The target design is in [PLAN.md](../PLAN.md) §1.
+This describes ControlRoom as built so far (M2). The target design is in [PLAN.md](../PLAN.md) §1.
 
 ## Containers and networks
 
@@ -68,6 +68,18 @@ The owner runs migrations. The API connects as a runtime role with no DDL, which
 ## Destructive actions (ADR-007)
 
 Preview (`POST …/delete-preview`) returns the impact and an HMAC token bound to the user, action, resource, impact hash and a 5-minute expiry. Confirm (`DELETE …` with the token and the typed value) recomputes the impact, so a stale preview is refused with 409. The deletion and its audit row commit together. Member removal is the first user.
+
+## The register (M2)
+
+* **Entities.** Assets (kind, classification, criticality 1–5, owner, dependencies), risks (scenario, threat, vulnerability, impact, treatment, status, review date, owner) and controls (statement, objective, type, nature, frequency, status, owner). Each gets a per-workspace reference (`AST-001`, `RSK-001`, `CTL-001`) from an atomic counter (`INSERT … ON CONFLICT … RETURNING`).
+* **Same-workspace links, twice over.** Services resolve every ID inside the caller's workspace, so a foreign ID gives 404 with nothing written. Composite foreign keys on `(workspace_id, id)` also make the database refuse a cross-workspace link if a service were ever bypassed (`test_database_refuses_a_cross_workspace_link_even_if_the_service_is_bypassed`).
+* **Owners** must be workspace members when set. An owner who later leaves stays recorded and is shown as "no longer a member".
+* **Dependencies.** `app/domain/dependencies.py` refuses self-edges, duplicates and cycles. Changes are serialised per workspace with an advisory lock, so two concurrent edges can't form a cycle together.
+* **Archive, not delete.** `archived_at` makes archiving reversible and audited. Archived records are hidden by default and can't be newly linked (409).
+* **Risk status.** Clients may set `draft`, `open` or `closed`; `accepted` is reserved for an approved risk acceptance (M6).
+* **Risk field history.** Changes to owner, treatment, status and review date append a before/after row with the actor to `risk_field_history`. The table is append-only through a trigger plus runtime grants; rows leave only through the cascade when a whole workspace is deleted.
+* **Framework catalog (ADR-009).** NIST CSF 2.0 (functions, categories, subcategories) and ISO/IEC 27001:2022 Annex A identifiers with ControlRoom's own paraphrased labels are seeded by migration 0003. The runtime role can only read them. Mappings carry a rationale (10+ characters), and every control detail response includes the fixed disclaimer.
+* **Audit.** Every create, update, archive, link, dependency and mapping change is audited. Details hold references and field names, never free-text bodies.
 
 ## Backend layers (PLAN §1.2)
 

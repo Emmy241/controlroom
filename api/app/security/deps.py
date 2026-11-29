@@ -156,3 +156,4 @@ def require_workspace(permission: Permission) -> Callable[..., WorkspaceAccess]:
 WorkspaceReader = Annotated[WorkspaceAccess, Depends(require_workspace(Permission.WORKSPACE_READ))]
 MembersManager = Annotated[WorkspaceAccess, Depends(require_workspace(Permission.MEMBERS_MANAGE))]
 AuditReader = Annotated[WorkspaceAccess, Depends(require_workspace(Permission.AUDIT_READ))]
+RecordsEditor = Annotated[WorkspaceAccess, Depends(require_workspace(Permission.RECORDS_EDIT))]

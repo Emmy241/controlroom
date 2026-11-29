@@ -252,11 +252,14 @@ export interface Risk extends RegisterEntity {
   treatment: Treatment;
   status: RiskStatus;
   review_date: string;
+  inherent_band: string | null;
+  residual_band: string | null;
 }
 
 export interface RiskDetail extends Risk {
   assets: AssetBrief[];
   controls: (ControlBrief & { note: string })[];
+  ratings: RatingsSummary;
 }
 
 export interface RiskHistoryEntry {
@@ -295,4 +298,51 @@ export interface ControlDetail extends Control {
   mappings: Mapping[];
   mapping_disclaimer: string;
   risks: RiskBrief[];
+}
+
+// --- Risk matrix and ratings (M3) ----------------------------------------------------------
+
+export interface Level {
+  label: string;
+  description: string;
+}
+
+export interface MatrixVersion {
+  id: string;
+  version: number;
+  likelihood_levels: Level[];
+  impact_levels: Level[];
+  bands: string[];
+  cells: string[][];
+  is_active: boolean;
+  created_at: string;
+  ordinal_note: string;
+}
+
+export type RatingKind = "inherent" | "residual";
+
+export interface Rating {
+  id: string;
+  kind: RatingKind;
+  likelihood: number;
+  likelihood_label: string;
+  impact: number;
+  impact_label: string;
+  band: string;
+  rationale: string;
+  matrix_version: number;
+  on_active_matrix: boolean;
+  actor_user_id: string | null;
+  created_at: string;
+}
+
+export interface RatingsSummary {
+  inherent: Rating | null;
+  residual: Rating | null;
+  reduction: {
+    state: "no_reduction" | "supported" | "unsupported" | "unknown";
+    reason: string;
+  };
+  active_matrix_version: number;
+  ordinal_note: string;
 }

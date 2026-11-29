@@ -23,7 +23,9 @@ from app.models import (
     RiskStatus,
     Treatment,
     User,
+    Workspace,
 )
+from app.routers.matrix import ratings_summary
 from app.schemas import (
     AssetBrief,
     AssetCreate,
@@ -52,6 +54,7 @@ from app.schemas import (
     RiskUpdate,
 )
 from app.security.deps import DbDep, RecordsEditor, WorkspaceReader
+from app.services import matrix as matrix_svc
 from app.services import register as svc
 
 router = APIRouter(prefix="/workspaces/{workspace_id}", tags=["register"])
@@ -295,15 +298,20 @@ def remove_dependency(
 # --- risks ---------------------------------------------------------------------------------
 
 
-def _risk_detail(db: DbDep, risk: Risk) -> RiskDetailOut:
+def _risk_detail(db: DbDep, risk: Risk, workspace: Workspace) -> RiskDetailOut:
     members = svc.member_ids(db, risk.workspace_id)
+    summary = ratings_summary(db, workspace, risk)
+    out = _risk_out(risk, members)
+    out.inherent_band = summary.inherent.band if summary.inherent else None
+    out.residual_band = summary.residual.band if summary.residual else None
     return RiskDetailOut(
-        **_risk_out(risk, members).model_dump(),
+        **out.model_dump(),
         assets=[_asset_brief(a) for a in svc.risk_assets(db, risk)],
         controls=[
             LinkedControlOut(**_control_brief(c).model_dump(), note=note)
             for c, note in svc.risk_controls(db, risk)
         ],
+        ratings=summary,
     )
 
 
@@ -334,7 +342,15 @@ def list_risks(
         offset=offset,
     )
     members = svc.member_ids(db, access.workspace.id)
-    return Page[RiskOut](items=[_risk_out(r, members) for r in rows], total=total)
+    latest = matrix_svc.current(db, [r.id for r in rows])
+    items = []
+    for r in rows:
+        out = _risk_out(r, members)
+        inherent, residual = latest.get((r.id, "inherent")), latest.get((r.id, "residual"))
+        out.inherent_band = inherent.band if inherent else None
+        out.residual_band = residual.band if residual else None
+        items.append(out)
+    return Page[RiskOut](items=items, total=total)
 
 
 @router.post("/risks", response_model=RiskDetailOut, status_code=status.HTTP_201_CREATED)
@@ -345,13 +361,13 @@ def create_risk(body: RiskCreate, access: RecordsEditor, db: DbDep) -> RiskDetai
         )
     except HANDLED as exc:
         raise _http(exc) from None
-    return _risk_detail(db, risk)
+    return _risk_detail(db, risk, access.workspace)
 
 
 @router.get("/risks/{risk_id}", response_model=RiskDetailOut)
 def get_risk(risk_id: uuid.UUID, access: WorkspaceReader, db: DbDep) -> RiskDetailOut:
     try:
-        return _risk_detail(db, svc.get(db, Risk, access.workspace.id, risk_id))
+        return _risk_detail(db, svc.get(db, Risk, access.workspace.id, risk_id), access.workspace)
     except HANDLED as exc:
         raise _http(exc) from None
 
@@ -370,7 +386,7 @@ def update_risk(
         svc.update(db, risk, actor=access.user, changes=body.model_dump(exclude_unset=True))
     except HANDLED as exc:
         raise _http(exc) from None
-    return _risk_detail(db, risk)
+    return _risk_detail(db, risk, access.workspace)
 
 
 @router.post("/risks/{risk_id}/archive", response_model=RiskDetailOut)
@@ -379,7 +395,9 @@ def archive_risk(risk_id: uuid.UUID, access: RecordsEditor, db: DbDep) -> RiskDe
         risk = svc.get(db, Risk, access.workspace.id, risk_id)
     except HANDLED as exc:
         raise _http(exc) from None
-    return _risk_detail(db, svc.set_archived(db, risk, actor=access.user, archived=True))
+    return _risk_detail(
+        db, svc.set_archived(db, risk, actor=access.user, archived=True), access.workspace
+    )
 
 
 @router.post("/risks/{risk_id}/unarchive", response_model=RiskDetailOut)
@@ -388,7 +406,9 @@ def unarchive_risk(risk_id: uuid.UUID, access: RecordsEditor, db: DbDep) -> Risk
         risk = svc.get(db, Risk, access.workspace.id, risk_id)
     except HANDLED as exc:
         raise _http(exc) from None
-    return _risk_detail(db, svc.set_archived(db, risk, actor=access.user, archived=False))
+    return _risk_detail(
+        db, svc.set_archived(db, risk, actor=access.user, archived=False), access.workspace
+    )
 
 
 @router.get("/risks/{risk_id}/history", response_model=list[RiskHistoryOut])
@@ -411,7 +431,7 @@ def link_asset(
         svc.link_asset(db, risk, actor=access.user, asset_id=body.asset_id)
     except HANDLED as exc:
         raise _http(exc) from None
-    return _risk_detail(db, risk)
+    return _risk_detail(db, risk, access.workspace)
 
 
 @router.delete("/risks/{risk_id}/assets/{asset_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -437,7 +457,7 @@ def link_control(
         svc.link_control(db, risk, actor=access.user, control_id=body.control_id, note=body.note)
     except HANDLED as exc:
         raise _http(exc) from None
-    return _risk_detail(db, risk)
+    return _risk_detail(db, risk, access.workspace)
 
 
 @router.delete("/risks/{risk_id}/controls/{control_id}", status_code=status.HTTP_204_NO_CONTENT)

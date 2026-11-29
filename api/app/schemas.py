@@ -278,6 +278,9 @@ class RiskOut(BaseModel):
     archived_at: datetime | None
     created_at: datetime
     updated_at: datetime
+    # Current bands (latest rating of each kind); null until rated.
+    inherent_band: str | None = None
+    residual_band: str | None = None
 
 
 class LinkedControlOut(ControlBrief):
@@ -287,6 +290,7 @@ class LinkedControlOut(ControlBrief):
 class RiskDetailOut(RiskOut):
     assets: list[AssetBrief]
     controls: list[LinkedControlOut]
+    ratings: RatingsSummaryOut
 
 
 class RiskAssetLink(StrictModel):
@@ -376,3 +380,81 @@ class MappingAdd(StrictModel):
 class Page[T](BaseModel):
     items: list[T]
     total: int
+
+
+# --- Risk matrix and ratings (M3, ADR-006) --------------------------------------------------
+
+
+class LevelIn(StrictModel):
+    label: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
+    description: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)
+    ]
+
+
+class MatrixVersionCreate(StrictModel):
+    """Shape, unique labels and monotonicity are checked by the domain (422 with a reason)."""
+
+    likelihood_levels: list[LevelIn] = Field(max_length=10)
+    impact_levels: list[LevelIn] = Field(max_length=10)
+    bands: list[Annotated[str, StringConstraints(strip_whitespace=True, max_length=20)]] = Field(
+        max_length=10
+    )
+    cells: list[list[Annotated[str, StringConstraints(max_length=20)]]] = Field(max_length=10)
+    activate: bool = True
+
+
+class LevelOut(BaseModel):
+    label: str
+    description: str
+
+
+class MatrixVersionOut(BaseModel):
+    id: uuid.UUID
+    version: int
+    likelihood_levels: list[LevelOut]
+    impact_levels: list[LevelOut]
+    bands: list[str]
+    cells: list[list[str]]
+    is_active: bool
+    created_at: datetime
+    ordinal_note: str
+
+
+class RatingCreate(StrictModel):
+    kind: Literal["inherent", "residual"]
+    likelihood: int = Field(ge=1, le=5)
+    impact: int = Field(ge=1, le=5)
+    rationale: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=20, max_length=4000)
+    ]
+
+
+class RatingOut(BaseModel):
+    """`Likelihood 4 (Likely) x Impact 3 (Moderate) -> High`, never a multiplied number."""
+
+    id: uuid.UUID
+    kind: Literal["inherent", "residual"]
+    likelihood: int
+    likelihood_label: str
+    impact: int
+    impact_label: str
+    band: str
+    rationale: str
+    matrix_version: int
+    on_active_matrix: bool
+    actor_user_id: uuid.UUID | None
+    created_at: datetime
+
+
+class ReductionOut(BaseModel):
+    state: Literal["no_reduction", "supported", "unsupported", "unknown"]
+    reason: str
+
+
+class RatingsSummaryOut(BaseModel):
+    inherent: RatingOut | None
+    residual: RatingOut | None
+    reduction: ReductionOut
+    active_matrix_version: int
+    ordinal_note: str

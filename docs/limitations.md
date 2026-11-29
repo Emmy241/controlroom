@@ -1,6 +1,13 @@
 # Limitations
 
-Updated every milestone. At M2:
+Updated every milestone. At M3:
+
+* **Reductions are labelled, not blocked.** A residual band below the inherent band is always allowed, because it is a judgement. It is flagged "unsupported" when no control is linked, and "unknown" while linked controls are unassessed (until M5).
+* **One 5 × 5 shape.** The matrix is always five likelihood by five impact levels, with 3–5 bands. Other shapes are not supported.
+* **Ratings on an older matrix are not converted.** They keep their version and band and show "re-rate needed"; nobody's judgement is silently re-banded.
+* **The risk list does not sort by band yet.** Band-ordered top risks arrive with the Overview and reports (M7).
+
+At M2:
 
 * **Effectiveness is not assessed yet.** Every control shows "Not tested" until assessments arrive in M5. No control is ever shown as effective by default.
 * **Risks have no ratings yet.** The matrix and inherent/residual ratings arrive in M3.

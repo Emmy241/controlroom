@@ -12,6 +12,7 @@ import {
   type Workspace,
 } from "../../api/client";
 import { useResource } from "../../api/useResource";
+import { RiskRatings } from "../matrix/RiskRatings";
 import { Button } from "../../components/Button";
 import { ErrorState, LoadingRows } from "../../components/States";
 import { TextField } from "../../components/TextField";
@@ -125,10 +126,13 @@ function RiskDetailView({ workspace, id }: { workspace: Workspace; id: string })
           <dd className="whitespace-pre-wrap">{r.impact_description}</dd>
         </dl>
       )}
-      <p className="mt-4 rounded-sm border border-border bg-surface-muted px-3 py-2 text-xs text-muted">
-        Inherent and residual ratings arrive with the risk matrix (M3). Ratings are ordinal
-        judgements on a configured scale, not probabilities.
-      </p>
+      <RiskRatings
+        workspace={workspace}
+        risk={r}
+        editable={editable && !r.archived_at}
+        onChange={refresh}
+        refreshKey={historyVersion}
+      />
       <Links
         workspace={workspace}
         risk={r}

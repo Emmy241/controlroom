@@ -1,6 +1,6 @@
 # Threat model
 
-Version 0.3 (M2). Updated every milestone. The status column says where a control is implemented and which test proves it. A control without a test is listed as planned, never as done.
+Version 0.4 (M3). Updated every milestone. The status column says where a control is implemented and which test proves it. A control without a test is listed as planned, never as done.
 
 ## Assets
 
@@ -26,9 +26,9 @@ Version 0.3 (M2). Updated every milestone. The status column says where a contro
 | T1 | Cross-workspace read/write | Membership-only role resolution, 404 for non-members, workspace-filtered repositories | ✅ M1–M2 (`test_authz_matrix.py`: every workspace route × 7 caller types, no existence oracle, no mutation on denial (now including the register lists), a route-coverage guard; `test_register.py`: a foreign asset or control ID on your own risk is 404 with no row written, and composite foreign keys refuse a cross-workspace link even when the service is bypassed). |
 | T2 | Mass assignment of derived or privileged fields | `StrictModel extra=forbid`; no `effectiveness`, `workspace_id`, `status`, `is_demo` or `decided_by` in input models | ✅ M1–M2 (`test_mass_assignment.py`; `test_register.py::test_derived_and_privileged_risk_fields_cannot_be_set`: `status=accepted`, `ref`, `workspace_id`, `archived_at`, `effectiveness` → 422). Extended as each entity arrives. |
 | T3 | Session theft, CSRF, fixation, brute force | ADR-002 | ✅ M1 (`test_auth.py`: rotation on login, rate limits per account and IP, identical 401s, CSRF missing/invalid, foreign Origin; `test_security_primitives.py`; Playwright cross-origin login check) |
-| T4 | Audit or rating-history alteration | Append-only triggers plus a least-privilege runtime role (ADR-004) | ✅ M1 for the audit trail (`test_audit.py::test_audit_table_is_append_only_even_for_owner`, `test_db_roles.py`, CI live check). ✅ M2 for `risk_field_history` (append-only trigger plus runtime grants; `test_db_roles.py::test_runtime_role_cannot_tamper_with_history_or_catalog`). Ratings in M3. |
+| T4 | Audit or rating-history alteration | Append-only triggers plus a least-privilege runtime role (ADR-004) | ✅ M1 audit trail, M2 `risk_field_history`, M3 `risk_ratings` and `matrix_versions`: append-only triggers plus runtime grants (`test_db_roles.py::test_runtime_role_cannot_tamper_with_history_or_catalog` covers UPDATE, DELETE and TRUNCATE on each; `test_ratings.py::test_ratings_are_append_only_even_bypassing_the_api`). |
 | T5 | False assurance: an untested or expired control reported as effective | Derived effectiveness (ADR-005), DB CHECKs, expiry, report counting rules | Planned M5, M7 |
-| T6 | Misleading risk score | Ordinal bands, no L×I, required rationale, matrix versioning (ADR-006) | Planned M3 |
+| T6 | Misleading risk score | Ordinal bands, no L×I, required rationale, matrix versioning (ADR-006) | ✅ M3 (ADR-006: ordinal bands from a validated, versioned, monotonic matrix; the band is computed server-side; rationale of 20+ characters required (API and DB CHECK); no L × I anywhere (`test_ratings.py::test_no_multiplied_score_anywhere`, `test_matrix.py` ordering test); the ordinal note is shown with every rating (Vitest)). |
 | T7 | Evidence swapped after sign-off | Immutable versions, tests bound to version and SHA-256, re-verification, integrity flag on dependants | Planned M4, M5 |
 | T8 | Stale evidence relied on | Freshness states; an `effective` conclusion is refused on expired evidence | Planned M4, M5 |
 | T9 | Malicious upload: oversize, polyglot, HTML/SVG XSS, path traversal | Streamed size cap, magic-byte and extension allowlist, UUID keys, attachment downloads with a sandbox CSP | Planned M4 |

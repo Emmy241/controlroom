@@ -1,6 +1,6 @@
 # ADR-006: An ordinal, versioned 5×5 risk matrix with no multiplied score
 
-Status: Accepted (M0, implemented in M3). Date: 2026-11-29.
+Status: Accepted (M0), implemented in M3 (2026-11-30). Two implementation choices: the active version is a pointer on the workspace (`workspaces.active_matrix_version_id`), so versions are fully immutable and activation never edits one; and a risk's current rating of each kind is simply its latest append-only rating, with no mutable "current" column that could disagree with history.
 
 ## Context
 

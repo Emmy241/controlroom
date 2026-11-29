@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session as DbSession
 from app import audit
 from app.models import ActorType, AuditEvent, User, Workspace, WorkspaceMember, WorkspaceRole
 from app.security import confirm_tokens
+from app.services import matrix as matrix_service
 from app.services.auth import find_user_by_email
 
 SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$")
@@ -79,6 +80,7 @@ def create(db: DbSession, *, name: str, slug: str, owner: User, is_demo: bool = 
         resource_id=workspace.id,
         details={"first_owner": str(owner.id)},
     )
+    matrix_service.ensure_default(db, workspace)  # every workspace starts on matrix v1
     db.commit()
     return workspace
 

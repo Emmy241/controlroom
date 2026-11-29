@@ -13,13 +13,16 @@ from app.models import (
     AuditEvent,
     Control,
     ControlMapping,
+    MatrixVersion,
     Risk,
     RiskAsset,
     RiskControl,
+    RiskRating,
     Workspace,
     WorkspaceMember,
     WorkspaceRole,
 )
+from app.services import matrix as matrix_service
 from tests.integration.conftest import World
 
 pytestmark = pytest.mark.integration
@@ -72,9 +75,9 @@ def test_seed_is_idempotent_and_builds_a_consistent_register(
         assert counts == {
             "Asset": 6,
             "AssetDependency": 5,
-            "Risk": 4,
+            "Risk": 5,
             "Control": 6,
-            "RiskAsset": 7,
+            "RiskAsset": 8,
             "RiskControl": 6,
             "ControlMapping": 12,
         }
@@ -82,10 +85,43 @@ def test_seed_is_idempotent_and_builds_a_consistent_register(
         refs = db.scalars(
             select(Risk.ref).where(Risk.workspace_id == northwind.id).order_by(Risk.ref)
         ).all()
-        assert refs == ["RSK-001", "RSK-002", "RSK-003", "RSK-004"]
+        assert refs == ["RSK-001", "RSK-002", "RSK-003", "RSK-004", "RSK-005"]
         audited = db.scalar(
             select(func.count())
             .select_from(AuditEvent)
             .where(AuditEvent.workspace_id == northwind.id, AuditEvent.action == "risk.create")
         )
-        assert audited == 4
+        assert audited == 5
+
+        # Ratings (PLAN §4): matrix v2 is active, one risk is still rated on v1 only, and one
+        # claims a reduction with no linked control.
+        versions = db.scalars(
+            select(MatrixVersion).where(MatrixVersion.workspace_id == northwind.id)
+        ).all()
+        assert sorted(v.version for v in versions) == [1, 2]
+        active = next(v for v in versions if v.id == northwind.active_matrix_version_id)
+        assert active.version == 2
+        assert _count(db, RiskRating, northwind.id) == 18  # 5 x 2 on v1, 4 x 2 on v2
+        latest = matrix_service.current(
+            db, list(db.scalars(select(Risk.id).where(Risk.workspace_id == northwind.id)))
+        )
+        on_old = {
+            risk_id
+            for (risk_id, _), rating in latest.items()
+            if rating.matrix_version_id != active.id
+        }
+        titles = {
+            r.id: r.title for r in db.scalars(select(Risk).where(Risk.workspace_id == northwind.id))
+        }
+        assert {titles[i] for i in on_old} == {"Card processor outage stops payments"}
+        insider = next(
+            r for r in db.scalars(select(Risk)) if r.title.startswith("Support staff export")
+        )
+        state, _ = matrix_service.reduction(
+            db,
+            northwind,
+            insider,
+            latest[(insider.id, "inherent")],
+            latest[(insider.id, "residual")],
+        )
+        assert state == "unsupported"

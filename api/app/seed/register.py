@@ -4,13 +4,16 @@ milestones add ratings, assessments, evidence, remediation and imports to this s
 
 from __future__ import annotations
 
+import copy
 from datetime import date
 from typing import Any
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session as DbSession
 
+from app.domain.matrix import DEFAULT_MATRIX_V1
 from app.models import Asset, Control, FrameworkRef, Risk, User, Workspace
+from app.services import matrix as matrix_svc
 from app.services import register as svc
 
 ASSETS: list[dict[str, Any]] = [
@@ -68,6 +71,7 @@ DEPENDENCIES = [("svc", "api"), ("api", "db"), ("api", "idp"), ("api", "psp"), (
 RISKS: list[dict[str, Any]] = [
     {
         "key": "bola",
+        "ratings": ((4, 4), (2, 4)),
         "title": "Customers read each other's orders through the API",
         "scenario": "An authenticated customer changes an order ID and receives another "
         "customer's order, including the last four card digits.",
@@ -82,6 +86,7 @@ RISKS: list[dict[str, Any]] = [
     },
     {
         "key": "admin",
+        "ratings": ((3, 5), (2, 5)),
         "title": "Compromised administrator account changes production",
         "scenario": "A phished administrator session is used to alter cloud configuration.",
         "threat": "External attacker using phishing",
@@ -95,6 +100,7 @@ RISKS: list[dict[str, Any]] = [
     },
     {
         "key": "psp",
+        "ratings": ((3, 4), (3, 3)),
         "title": "Card processor outage stops payments",
         "scenario": "The external processor is unavailable during peak trading.",
         "threat": "Third-party service failure",
@@ -108,6 +114,7 @@ RISKS: list[dict[str, Any]] = [
     },
     {
         "key": "backup",
+        "ratings": ((2, 5), (2, 5)),
         "title": "Orders database cannot be restored after corruption",
         "scenario": "A faulty release corrupts orders and the last good backup is untested.",
         "threat": "Change error",
@@ -118,6 +125,21 @@ RISKS: list[dict[str, Any]] = [
         "review_date": date(2027, 2, 28),
         "assets": ["db"],
         "controls": ["backup"],
+    },
+    {
+        "key": "insider",
+        "title": "Support staff export customer records in bulk",
+        "scenario": "A support agent with broad read access exports customer records.",
+        "threat": "Malicious or coerced insider",
+        "vulnerability": "Support tooling allows unrestricted bulk export",
+        "impact_description": "Large personal data breach and regulatory action",
+        "treatment": "mitigate",
+        "status": "open",
+        "review_date": date(2027, 4, 30),
+        # A reduction is claimed but no control is linked: an unsupported reduction.
+        "ratings": ((3, 4), (1, 4)),
+        "assets": ["db"],
+        "controls": [],
     },
 ]
 
@@ -206,6 +228,7 @@ def seed_register(
     for a, b in DEPENDENCIES:
         svc.add_dependency(db, assets[a], actor=owner, to_asset_id=assets[b].id)
     controls = {}
+    risks: dict[str, Risk] = {}
     for spec in CONTROLS:
         data = {k: v for k, v in spec.items() if k not in ("key", "maps")}
         control = svc.create(
@@ -231,7 +254,7 @@ def seed_register(
                 rationale=f"{control.title} supports this outcome (indicative only).",
             )
     for spec in RISKS:
-        data = {k: v for k, v in spec.items() if k not in ("key", "assets", "controls")}
+        data = {k: v for k, v in spec.items() if k not in ("key", "assets", "controls", "ratings")}
         risk = svc.create(
             db,
             Risk,
@@ -243,4 +266,41 @@ def seed_register(
             svc.link_asset(db, risk, actor=owner, asset_id=assets[key].id)
         for key in spec["controls"]:
             svc.link_control(db, risk, actor=owner, control_id=controls[key].id, note="")
+        risks[spec["key"]] = risk
+    _rate(db, workspace, risks, staff["risk"])
     return True
+
+
+def _rate(db: DbSession, workspace: Workspace, risks: dict[str, Risk], rater: User) -> None:
+    """Rate every risk on v1, move to a stricter v2, then re-rate all but one: the processor
+    outage risk stays "rated on matrix v1" (PLAN §4)."""
+
+    def rate_all(keys: list[str], note: str) -> None:
+        for spec in RISKS:
+            if spec["key"] not in keys:
+                continue
+            for kind, (likelihood, impact) in zip(
+                ("inherent", "residual"), spec["ratings"], strict=True
+            ):
+                matrix_svc.add_rating(
+                    db,
+                    workspace,
+                    risks[spec["key"]],
+                    actor=rater,
+                    kind=kind,
+                    likelihood=likelihood,
+                    impact=impact,
+                    rationale=f"{note}: {spec['title']} ({kind}).",
+                )
+
+    rate_all([spec["key"] for spec in RISKS], "Initial assessment workshop")
+    stricter = copy.deepcopy(DEFAULT_MATRIX_V1)
+    stricter["cells"][2][3] = "High"  # possible x major
+    stricter["cells"][3][4] = "Critical"
+    stricter["cells"][2][4] = "High"
+    stricter["cells"][3][3] = "High"
+    stricter["cells"][1][4] = "High"
+    matrix_svc.create_version(db, workspace, actor=rater, definition=stricter)
+    db.commit()
+    db.refresh(workspace)
+    rate_all([s["key"] for s in RISKS if s["key"] != "psp"], "Re-rated after the matrix review")

@@ -58,8 +58,8 @@ function RiskList({ workspace }: { workspace: Workspace }) {
         <div>
           <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Risks</h1>
           <p className="mt-1 text-sm text-muted">
-            The risk register: scenario, threat, vulnerability, impact, owner, treatment and review
-            date. Ratings arrive with the risk matrix (M3).
+            The risk register: scenario, threat, vulnerability, impact, owner, treatment, review
+            date, and inherent and residual ratings on the workspace's risk matrix.
           </p>
         </div>
         {canEdit(workspace) && !creating && (
@@ -143,6 +143,12 @@ function RiskList({ workspace }: { workspace: Workspace }) {
                     Risk
                   </th>
                   <th scope="col" className="px-3 py-2 font-medium">
+                    Inherent
+                  </th>
+                  <th scope="col" className="px-3 py-2 font-medium">
+                    Residual
+                  </th>
+                  <th scope="col" className="px-3 py-2 font-medium">
                     Status
                   </th>
                   <th scope="col" className="px-3 py-2 font-medium">
@@ -162,6 +168,12 @@ function RiskList({ workspace }: { workspace: Workspace }) {
                     <td className="px-3 py-2">
                       <RefLink to={`/risks/${r.id}`} refId={r.ref} text={r.title} />
                       {r.archived_at && <ArchivedBadge />}
+                    </td>
+                    <td className="px-3 py-2">
+                      {r.inherent_band ?? <span className="text-muted">Not rated</span>}
+                    </td>
+                    <td className="px-3 py-2">
+                      {r.residual_band ?? <span className="text-muted">Not rated</span>}
                     </td>
                     <td className="px-3 py-2">{label("riskStatus", r.status)}</td>
                     <td className="px-3 py-2">{label("treatment", r.treatment)}</td>

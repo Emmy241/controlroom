@@ -126,6 +126,10 @@ class Workspace(Base):
     slug: Mapped[str] = mapped_column(String(40), unique=True, nullable=False)
     is_demo: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
     created_at: Mapped[datetime] = _created_at()
+    # The active risk matrix version (ADR-006). Versions themselves are immutable.
+    active_matrix_version_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("matrix_versions.id", ondelete="SET NULL", use_alter=True)
+    )
 
 
 class WorkspaceMember(Base):
@@ -446,4 +450,66 @@ class RiskFieldHistory(Base):
         ForeignKeyConstraint(
             ["workspace_id", "risk_id"], ["risks.workspace_id", "risks.id"], ondelete="CASCADE"
         ),
+    )
+
+
+# --- Risk matrix and ratings (M3, ADR-006) --------------------------------------------------
+
+
+class RatingKind(StrEnum):
+    INHERENT = "inherent"
+    RESIDUAL = "residual"
+
+
+class MatrixVersion(Base):
+    """Immutable once created (trigger + runtime grants). Activation moves the workspace's
+    pointer; it never edits a version."""
+
+    __tablename__ = "matrix_versions"
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False
+    )
+    version: Mapped[int] = mapped_column(nullable=False)
+    likelihood_levels: Mapped[list[dict[str, str]]] = mapped_column(JSON, nullable=False)
+    impact_levels: Mapped[list[dict[str, str]]] = mapped_column(JSON, nullable=False)
+    bands: Mapped[list[str]] = mapped_column(JSON, nullable=False)
+    cells: Mapped[list[list[str]]] = mapped_column(JSON, nullable=False)
+    created_by: Mapped[uuid.UUID | None] = mapped_column()
+    created_at: Mapped[datetime] = _created_at()
+
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "version", name="uq_matrix_versions_version"),
+        UniqueConstraint("workspace_id", "id", name="uq_matrix_versions_workspace_id_id"),
+    )
+
+
+class RiskRating(Base):
+    """Append-only. A risk's current rating of a kind is its latest one."""
+
+    __tablename__ = "risk_ratings"
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    workspace_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
+    risk_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
+    kind: Mapped[str] = mapped_column(String(10), nullable=False)
+    likelihood: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    impact: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    band: Mapped[str] = mapped_column(String(20), nullable=False)
+    rationale: Mapped[str] = mapped_column(Text, nullable=False)
+    matrix_version_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
+    actor_user_id: Mapped[uuid.UUID | None] = mapped_column()
+    created_at: Mapped[datetime] = _created_at()
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["workspace_id", "risk_id"], ["risks.workspace_id", "risks.id"], ondelete="CASCADE"
+        ),
+        ForeignKeyConstraint(
+            ["workspace_id", "matrix_version_id"],
+            ["matrix_versions.workspace_id", "matrix_versions.id"],
+            ondelete="CASCADE",
+        ),
+        Index("ix_risk_ratings_risk_kind", "risk_id", "kind", "created_at"),
     )

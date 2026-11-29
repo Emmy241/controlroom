@@ -20,6 +20,7 @@ from typing import Any
 import httpx
 import pytest
 
+from app.domain.matrix import DEFAULT_MATRIX_V1
 from app.models import Permission, WorkspaceRole
 from tests.integration.conftest import Actor, World
 
@@ -169,6 +170,35 @@ ROUTES = [
     ),
     Route("DELETE", "/api/workspaces/{t}/controls/{c}/mappings/{mp}", Permission.RECORDS_EDIT, 204),
     Route("GET", "/api/workspaces/{t}/framework-refs", Permission.WORKSPACE_READ, 200),
+    # --- M3: risk matrix and ratings ---
+    Route("GET", "/api/workspaces/{t}/matrix", Permission.WORKSPACE_READ, 200),
+    Route("GET", "/api/workspaces/{t}/matrix/versions", Permission.WORKSPACE_READ, 200),
+    Route(
+        "POST",
+        "/api/workspaces/{t}/matrix/versions",
+        Permission.GOVERNANCE_DECIDE,
+        201,
+        DEFAULT_MATRIX_V1,
+    ),
+    Route(
+        "POST",
+        "/api/workspaces/{t}/matrix/versions/{mv}/activate",
+        Permission.GOVERNANCE_DECIDE,
+        200,
+    ),
+    Route("GET", "/api/workspaces/{t}/risks/{r}/ratings", Permission.WORKSPACE_READ, 200),
+    Route(
+        "POST",
+        "/api/workspaces/{t}/risks/{r}/ratings",
+        Permission.RECORDS_EDIT,
+        201,
+        {
+            "kind": "inherent",
+            "likelihood": 3,
+            "impact": 4,
+            "rationale": "Matrix test rationale long enough",
+        },
+    ),
 ]
 
 # Placeholder -> OpenAPI path parameter (for the route-coverage guard).
@@ -181,6 +211,7 @@ PLACEHOLDERS = {
     "{c}": "{control_id}",
     "{c3}": "{control_id}",
     "{mp}": "{mapping_id}",
+    "{mv}": "{version_id}",
 }
 # DELETE /risks/{r}/assets/{a3} names its second parameter asset_id, not to_asset_id.
 PARAM_OVERRIDES = {
@@ -195,6 +226,7 @@ SNAPSHOT_SUFFIXES = (
     "/assets?include_archived=true",
     "/risks?include_archived=true",
     "/controls?include_archived=true",
+    "/matrix/versions",
 )
 MEMBER_ROLES = [role.value for role in WorkspaceRole]
 CALLERS = ["anonymous", "outsider", "other_workspace_owner", *MEMBER_ROLES]
@@ -298,6 +330,7 @@ def _register_fixture(owner: Actor, workspace_id: str) -> dict[str, str]:
         "c3": c3,
         "mp": str(mp),
         "fr": str(second),
+        "mv": str(owner.get(f"{base}/matrix").json()["id"]),
     }
 
 

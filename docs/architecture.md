@@ -1,6 +1,6 @@
 # Architecture
 
-This describes ControlRoom as built so far (M2). The target design is in [PLAN.md](../PLAN.md) §1.
+This describes ControlRoom as built so far (M3). The target design is in [PLAN.md](../PLAN.md) §1.
 
 ## Containers and networks
 
@@ -80,6 +80,24 @@ Preview (`POST …/delete-preview`) returns the impact and an HMAC token bound t
 * **Risk field history.** Changes to owner, treatment, status and review date append a before/after row with the actor to `risk_field_history`. The table is append-only through a trigger plus runtime grants; rows leave only through the cascade when a whole workspace is deleted.
 * **Framework catalog (ADR-009).** NIST CSF 2.0 (functions, categories, subcategories) and ISO/IEC 27001:2022 Annex A identifiers with ControlRoom's own paraphrased labels are seeded by migration 0003. The runtime role can only read them. Mappings carry a rationale (10+ characters), and every control detail response includes the fixed disclaimer.
 * **Audit.** Every create, update, archive, link, dependency and mapping change is audited. Details hold references and field names, never free-text bodies.
+
+## Risk matrix and ratings (M3, ADR-006)
+
+* **Matrix versions** (`matrix_versions`) are immutable: an append-only trigger plus runtime grants of `SELECT, INSERT` only. A workspace points at its active version. New workspaces, and every workspace that existed before migration 0004, start on the default version 1.
+* **Validation** lives in `app/domain/matrix.py`:
+  * exactly 5 likelihood and 5 impact levels, each with a label and a description, labels unique per axis;
+  * 3–5 uniquely named bands, lowest first;
+  * a 5 × 5 grid that only uses those bands;
+  * monotonic: a band never decreases as likelihood or impact rises.
+
+  Errors come back as a 422 with a reason a person can act on.
+* **Ratings** (`risk_ratings`) are append-only and keep kind (inherent or residual), likelihood, impact, band, rationale (20+ characters, also a CHECK), matrix version, actor and time. The band is computed from the active matrix cell on the server; a client never supplies it. The current rating of a kind is the latest one (`DISTINCT ON`).
+* **No multiplied score.** Responses show `Likelihood 4 (Likely) × Impact 3 (Moderate) → High`. A test checks that no schema has a `score` field and that no response carries an L × I product.
+* **Re-rate needed.** Each rating says which version it was made on and whether that version is still active.
+* **Unsupported reduction.** A pure rule compares the stored inherent and residual bands by rank:
+  * a lower residual band with no linked control is *unsupported*;
+  * with linked controls, it is *unknown* until M5 supplies control effectiveness (never assumed effective).
+* **Audit.** `matrix.version_create`, `matrix.activate` and `risk.rating_add` (levels, band, matrix version; never the rationale).
 
 ## Backend layers (PLAN §1.2)
 

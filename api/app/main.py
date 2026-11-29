@@ -14,7 +14,7 @@ from app.config import AppEnv, Settings, get_settings
 from app.db import Database
 from app.logging_config import configure_logging
 from app.middleware import RequestContextMiddleware
-from app.routers import auth, health, register, workspaces
+from app.routers import auth, health, matrix, register, workspaces
 from app.services.auth import LoginLimiter
 
 log = logging.getLogger("controlroom")
@@ -60,5 +60,6 @@ def create_app(
     app.include_router(auth.router, prefix=API_PREFIX)
     app.include_router(workspaces.router, prefix=API_PREFIX)
     app.include_router(register.router, prefix=API_PREFIX)
+    app.include_router(matrix.router, prefix=API_PREFIX)
     app.add_middleware(RequestContextMiddleware)
     return app

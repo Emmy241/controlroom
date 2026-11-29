@@ -2,7 +2,12 @@
 
 A lightweight workspace that connects business assets, risks, controls, assessments, evidence and remediation, so that every assurance claim traces back to records. **A control is not effective merely because a policy document exists.** Effectiveness is derived from completed tests and current evidence, never typed in.
 
-> **Status: M2 (the register: assets, risks, controls, framework references).**
+> **Status: M3 (risk matrix and rating history).**
+> * **Configurable 5 × 5 matrix:** level labels and descriptions, 3–5 bands, validated for shape, unique labels and monotonicity. Versions are immutable, and owners create or activate them.
+> * **Ratings:** inherent and residual ratings with a required rationale, stored append-only with actor, time and matrix version. The band comes from the matrix, never from the client. **No multiplied score** is presented as a probability: ratings read "Likelihood 4 (Likely) × Impact 3 (Moderate) → High".
+> * **Older matrix and reductions:** ratings made on an older matrix say "re-rate needed". A lower residual band with no linked control is flagged as an unsupported reduction.
+>
+> **Earlier, M2 (the register: assets, risks, controls, framework references).**
 > * **Assets** have owner, classification, criticality and dependencies (cycles refused). **Risks** have scenario, threat, vulnerability, impact, owner, treatment and review date. **Controls** have an internal control statement, type, nature and frequency. Risks link to assets and controls.
 > * **Isolation in two layers:** foreign IDs are 404 with nothing written, and composite foreign keys refuse cross-workspace links in the database itself.
 > * **History:** material risk changes (owner, treatment, status, review date) are kept in an append-only history with the actor. Archiving is reversible and audited.
@@ -25,7 +30,7 @@ A lightweight workspace that connects business assets, risks, controls, assessme
 > * **Least-privilege database role from day one (ADR-004).** The API connects as a role that owns nothing and cannot change the schema. This is tested and re-checked live in CI.
 > * **Hardened database image:** Postgres 17.11 by digest, patched packages, no `gosu`, runs as `postgres`. Trivy scans every image.
 >
-> Next: the risk matrix (M3), evidence (M4), assessments (M5), remediation and acceptance (M6), reports (M7), finding import (M8) and release hardening (M9). See [PLAN.md](PLAN.md).
+> Next: evidence (M4), assessments (M5), remediation and acceptance (M6), reports (M7), finding import (M8) and release hardening (M9). See [PLAN.md](PLAN.md).
 
 ## Quick start
 

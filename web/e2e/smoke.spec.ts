@@ -150,4 +150,25 @@ test("create an asset, a risk and a control, link them and map the control", asy
   await page.getByRole("button", { name: "Save changes" }).click();
   const history = page.getByRole("list", { name: "Risk history" });
   await expect(history.getByText(/changed Status: Draft → Open/)).toBeVisible();
+
+  // M3: inherent and residual ratings on the ordinal matrix, with rationale.
+  const ratings = page.getByRole("region", { name: "Ratings" });
+  await expect(ratings.getByText(/not probabilities/)).toBeVisible();
+  const rateForm = ratings.getByRole("form", { name: "Add rating" });
+  await rateForm.getByLabel(/^Likelihood/).selectOption("4");
+  await rateForm.getByLabel(/^Impact/).selectOption("4");
+  await rateForm.getByLabel(/^Rationale/).fill("Order IDs are sequential and probed daily.");
+  await rateForm.getByRole("button", { name: "Add rating" }).click();
+  await expect(
+    ratings.getByText("Likelihood 4 (Likely) × Impact 4 (Major) → High").first(),
+  ).toBeVisible();
+  await rateForm.getByLabel(/^Kind/).selectOption("residual");
+  await rateForm.getByLabel(/^Likelihood/).selectOption("2");
+  await rateForm.getByLabel(/^Impact/).selectOption("4");
+  await rateForm.getByLabel(/^Rationale/).fill("Ownership checks deployed on every handler.");
+  await rateForm.getByRole("button", { name: "Add rating" }).click();
+  await expect(ratings.getByText(/control status unknown until assessed/)).toBeVisible();
+  await expect(
+    page.getByRole("list", { name: "Rating history" }).getByRole("listitem"),
+  ).toHaveCount(2);
 });

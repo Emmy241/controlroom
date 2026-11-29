@@ -193,6 +193,12 @@ def test_provisioning_rejects_unsafe_input(database: Database, role: str, passwo
         "DELETE FROM risk_field_history",
         "TRUNCATE risk_field_history",
         "ALTER TABLE risk_field_history DISABLE TRIGGER ALL",
+        "UPDATE risk_ratings SET band = 'Low'",
+        "DELETE FROM risk_ratings",
+        "TRUNCATE risk_ratings",
+        "UPDATE matrix_versions SET bands = '[]'",
+        "DELETE FROM matrix_versions",
+        "TRUNCATE matrix_versions",
         "INSERT INTO framework_refs (framework, framework_version, ref_id, label) "
         "VALUES ('ISO27001', '2022', 'A.9.9', 'injected')",
         "UPDATE framework_refs SET label = 'tampered'",

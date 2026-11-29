@@ -83,6 +83,36 @@ const CONTROL = {
   archived_at: null,
   ...STAMP,
 };
+const NO_RATINGS = {
+  inherent: null,
+  residual: null,
+  reduction: { state: "no_reduction", reason: "Both inherent and residual ratings are needed." },
+  active_matrix_version: 1,
+  ordinal_note: "Ratings are ordinal judgements on a configured scale, not probabilities.",
+};
+const MATRIX_V1 = {
+  id: "mv1",
+  version: 1,
+  likelihood_levels: ["Rare", "Unlikely", "Possible", "Likely", "Almost certain"].map((label) => ({
+    label,
+    description: `${label} description`,
+  })),
+  impact_levels: ["Negligible", "Minor", "Moderate", "Major", "Severe"].map((label) => ({
+    label,
+    description: `${label} description`,
+  })),
+  bands: ["Low", "Medium", "High", "Critical"],
+  cells: [
+    ["Low", "Low", "Low", "Medium", "Medium"],
+    ["Low", "Low", "Medium", "Medium", "High"],
+    ["Low", "Medium", "Medium", "High", "High"],
+    ["Medium", "Medium", "High", "High", "Critical"],
+    ["Medium", "High", "High", "Critical", "Critical"],
+  ],
+  is_active: true,
+  created_at: "2026-11-28T10:00:00Z",
+  ordinal_note: "Ratings are ordinal judgements on a configured scale, not probabilities.",
+};
 const DISCLAIMER =
   "Indicative mapping for orientation. Not a certification, audit opinion or statement of compliance.";
 
@@ -99,6 +129,8 @@ beforeEach(() => {
     }),
     "GET /api/workspaces": () => ({ status: 200, body: [OWNER_WS] }),
     "GET /api/workspaces/w1/members": () => ({ status: 200, body: MEMBERS }),
+    "GET /api/workspaces/w1/matrix": () => ({ status: 200, body: MATRIX_V1 }),
+    "GET /api/workspaces/w1/risks/r1/ratings?v=0": () => ({ status: 200, body: [] }),
   };
   vi.stubGlobal(
     "fetch",
@@ -160,11 +192,11 @@ describe("risks", () => {
     });
     routes["POST /api/workspaces/w1/risks"] = () => ({
       status: 201,
-      body: { ...RISK, assets: [], controls: [] },
+      body: { ...RISK, assets: [], controls: [], ratings: NO_RATINGS },
     });
     routes["GET /api/workspaces/w1/risks/r1"] = () => ({
       status: 200,
-      body: { ...RISK, assets: [], controls: [] },
+      body: { ...RISK, assets: [], controls: [], ratings: NO_RATINGS },
     });
     routes["GET /api/workspaces/w1/risks/r1/history?v=0"] = () => ({ status: 200, body: [] });
     renderAt("/risks");
@@ -201,6 +233,7 @@ describe("risks", () => {
       status: 200,
       body: {
         ...RISK,
+        ratings: NO_RATINGS,
         assets: [
           { id: "a1", ref: "AST-001", name: "Payments API", kind: "application", archived: false },
         ],

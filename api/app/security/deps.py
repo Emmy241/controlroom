@@ -157,3 +157,6 @@ WorkspaceReader = Annotated[WorkspaceAccess, Depends(require_workspace(Permissio
 MembersManager = Annotated[WorkspaceAccess, Depends(require_workspace(Permission.MEMBERS_MANAGE))]
 AuditReader = Annotated[WorkspaceAccess, Depends(require_workspace(Permission.AUDIT_READ))]
 RecordsEditor = Annotated[WorkspaceAccess, Depends(require_workspace(Permission.RECORDS_EDIT))]
+GovernanceDecider = Annotated[
+    WorkspaceAccess, Depends(require_workspace(Permission.GOVERNANCE_DECIDE))
+]

@@ -16,6 +16,7 @@ import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { DemoBadge, ROLE_HELP, RoleBadge, roleLabel } from "../../components/RoleBadge";
 import { EmptyState, ErrorState, LoadingRows } from "../../components/States";
 import { TextField } from "../../components/TextField";
+import { MatrixSettings } from "../matrix/MatrixSettings";
 import { can, useWorkspace } from "../workspaces/WorkspaceProvider";
 
 const ROLES: WorkspaceRole[] = ["viewer", "contributor", "assessor", "owner"];
@@ -32,9 +33,12 @@ export function SettingsPage() {
         <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Settings</h1>
         {current.is_demo && <DemoBadge />}
       </div>
-      <p className="mt-1 text-sm text-muted">Workspace details, members and the audit trail.</p>
+      <p className="mt-1 text-sm text-muted">
+        Workspace details, members, the risk matrix and the audit trail.
+      </p>
       <WorkspaceDetails workspace={current} />
       <MembersSection key={`m-${current.id}`} workspace={current} />
+      <MatrixSettings key={`x-${current.id}`} workspace={current} />
       {can(current, "audit.read") && <AuditSection key={`a-${current.id}`} workspace={current} />}
     </>
   );

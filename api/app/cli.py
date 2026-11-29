@@ -26,6 +26,7 @@ from app.db import Database
 from app.db_roles import RoleConfigError, provision_app_role
 from app.models import User, Workspace, WorkspaceRole
 from app.security.passwords import PasswordPolicyError
+from app.seed.register import seed_register
 from app.services import auth as auth_service
 from app.services import workspaces as workspace_service
 
@@ -122,6 +123,17 @@ def seed_demo_cmd(db: DbSession) -> int:
                 )
             except workspace_service.MemberExistsError:
                 continue
+    northwind = db.scalar(select(Workspace).where(Workspace.slug == "northwind"))
+    if northwind is not None and seed_register(
+        db,
+        northwind,
+        created["alice@demo.controlroom.local"],
+        staff={
+            "risk": created["lee@demo.controlroom.local"],
+            "control": created["sam@demo.controlroom.local"],
+        },
+    ):
+        print("Seeded the Northwind register: 6 assets, 4 risks, 6 controls (synthetic).")
     print("Only Erin belongs to both workspaces, with a different role in each.")
     return 0
 

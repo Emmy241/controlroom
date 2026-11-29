@@ -18,7 +18,7 @@ from app.db_roles import RoleConfigError, provision_app_role
 from app.main import create_app
 from app.services import auth as auth_service
 from app.services import workspaces as workspace_service
-from tests.integration.conftest import PASSWORD
+from tests.integration.conftest import PASSWORD, migration_head
 
 pytestmark = pytest.mark.integration
 
@@ -67,7 +67,10 @@ def test_application_works_as_the_runtime_role(app_engine: Engine, pg_settings: 
     database.dispose()
     with app_engine.connect() as conn:
         assert conn.execute(text("SELECT current_user")).scalar() == ROLE
-        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0002"
+        assert (
+            conn.execute(text("SELECT version_num FROM alembic_version")).scalar()
+            == migration_head()
+        )
 
 
 def _probe_audit_row(conn: Connection) -> None:
@@ -181,3 +184,34 @@ def test_provisioning_is_idempotent_and_rotates_password(
 def test_provisioning_rejects_unsafe_input(database: Database, role: str, password: str) -> None:
     with pytest.raises(RoleConfigError):
         provision_app_role(database.engine, role, password)
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "UPDATE risk_field_history SET after = 'tampered'",
+        "DELETE FROM risk_field_history",
+        "TRUNCATE risk_field_history",
+        "ALTER TABLE risk_field_history DISABLE TRIGGER ALL",
+        "INSERT INTO framework_refs (framework, framework_version, ref_id, label) "
+        "VALUES ('ISO27001', '2022', 'A.9.9', 'injected')",
+        "UPDATE framework_refs SET label = 'tampered'",
+        "DELETE FROM framework_refs",
+        "TRUNCATE framework_refs",
+    ],
+)
+def test_runtime_role_cannot_tamper_with_history_or_catalog(
+    app_engine: Engine, statement: str
+) -> None:
+    """risk_field_history is append-only and framework_refs is read-only (ADR-004, ADR-009)."""
+    with app_engine.connect() as conn:
+        with pytest.raises((ProgrammingError, DBAPIError)) as excinfo:
+            conn.execute(text(statement))
+            conn.commit()
+        message = str(excinfo.value).lower()
+        assert "permission denied" in message or "must be" in message
+
+
+def test_runtime_role_can_read_the_catalog(app_engine: Engine) -> None:
+    with app_engine.connect() as conn:
+        assert conn.execute(text("SELECT count(*) FROM framework_refs")).scalar()

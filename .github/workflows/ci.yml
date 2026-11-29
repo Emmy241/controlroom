@@ -166,6 +166,8 @@ jobs:
           done
           docker compose run --rm -T api python -m app.cli create-workspace \
             --name "CI workspace" --slug ci-workspace --owner-email e2e@ci.controlroom.local
+      - name: Seed the demo register as the runtime role (output holds throwaway passwords)
+        run: docker compose run --rm -T api python -m app.cli seed-demo > /dev/null
       - name: No secrets in container logs
         run: |
           logs=$(docker compose logs --no-color)

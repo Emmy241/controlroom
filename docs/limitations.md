@@ -1,6 +1,16 @@
 # Limitations
 
-Updated every milestone. At M1:
+Updated every milestone. At M2:
+
+* **Effectiveness is not assessed yet.** Every control shows "Not tested" until assessments arrive in M5. No control is ever shown as effective by default.
+* **Risks have no ratings yet.** The matrix and inherent/residual ratings arrive in M3.
+* **The framework catalog is fixed at version 1.** It covers NIST CSF 2.0 and the identifiers of ISO/IEC 27001:2022 Annex A with ControlRoom's own short labels. The ISO wording is not included; users need their own licensed copy. Changing the catalog needs a new migration.
+* **Mappings are indicative only.** They describe orientation, not coverage, and nothing computes a compliance percentage.
+* **Owners who leave a workspace stay recorded** on the records they own, labelled "no longer a member", until someone reassigns them.
+* **Hard deletion of assets, risks and controls is not offered.** Archiving is the reversible default (ADR-007). Workspace deletion arrives in M9.
+* **The dependency view is a table**, not a graph diagram.
+
+At M1:
 
 * **Workspaces and accounts are created with the operator CLI only.** There is no self-signup and no self-service password reset.
 * **The login rate limiter is in memory, per API process.** It resets on restart, and it assumes a single uvicorn worker, which is how the compose stack runs.

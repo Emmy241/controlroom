@@ -12,6 +12,7 @@ if one is missed. The matrix grows with every milestone.
 
 from __future__ import annotations
 
+import re
 import uuid
 from dataclasses import dataclass
 from typing import Any
@@ -28,7 +29,7 @@ pytestmark = pytest.mark.integration
 @dataclass(frozen=True)
 class Route:
     method: str
-    path: str  # {t} workspace, {m} target member
+    path: str  # placeholders: see PLACEHOLDERS; also filled inside string body values
     permission: Permission
     ok_status: int
     body: dict[str, Any] | None = None
@@ -62,9 +63,139 @@ ROUTES = [
         {"confirm_token": "9999999999." + "0" * 64, "confirm": "target@test.controlroom.local"},
     ),
     Route("GET", "/api/workspaces/{t}/audit", Permission.AUDIT_READ, 200),
+    # --- M2: the register ---
+    Route("GET", "/api/workspaces/{t}/assets", Permission.WORKSPACE_READ, 200),
+    Route(
+        "POST",
+        "/api/workspaces/{t}/assets",
+        Permission.RECORDS_EDIT,
+        201,
+        {
+            "kind": "application",
+            "name": "Matrix app",
+            "owner_user_id": "{o}",
+            "classification": "internal",
+            "criticality": 3,
+        },
+    ),
+    Route("GET", "/api/workspaces/{t}/assets/{a}", Permission.WORKSPACE_READ, 200),
+    Route(
+        "PATCH", "/api/workspaces/{t}/assets/{a}", Permission.RECORDS_EDIT, 200, {"criticality": 5}
+    ),
+    Route("POST", "/api/workspaces/{t}/assets/{a}/archive", Permission.RECORDS_EDIT, 200),
+    Route("POST", "/api/workspaces/{t}/assets/{a}/unarchive", Permission.RECORDS_EDIT, 200),
+    Route(
+        "POST",
+        "/api/workspaces/{t}/assets/{a}/dependencies",
+        Permission.RECORDS_EDIT,
+        201,
+        {"to_asset_id": "{a2}"},
+    ),
+    Route(
+        "DELETE", "/api/workspaces/{t}/assets/{a}/dependencies/{a3}", Permission.RECORDS_EDIT, 204
+    ),
+    Route("GET", "/api/workspaces/{t}/risks", Permission.WORKSPACE_READ, 200),
+    Route(
+        "POST",
+        "/api/workspaces/{t}/risks",
+        Permission.RECORDS_EDIT,
+        201,
+        {
+            "title": "Matrix risk",
+            "scenario": "s",
+            "threat": "t",
+            "vulnerability": "v",
+            "impact_description": "i",
+            "owner_user_id": "{o}",
+            "treatment": "mitigate",
+            "review_date": "2027-06-30",
+        },
+    ),
+    Route("GET", "/api/workspaces/{t}/risks/{r}", Permission.WORKSPACE_READ, 200),
+    Route(
+        "PATCH", "/api/workspaces/{t}/risks/{r}", Permission.RECORDS_EDIT, 200, {"status": "open"}
+    ),
+    Route("POST", "/api/workspaces/{t}/risks/{r}/archive", Permission.RECORDS_EDIT, 200),
+    Route("POST", "/api/workspaces/{t}/risks/{r}/unarchive", Permission.RECORDS_EDIT, 200),
+    Route("GET", "/api/workspaces/{t}/risks/{r}/history", Permission.WORKSPACE_READ, 200),
+    Route(
+        "POST",
+        "/api/workspaces/{t}/risks/{r}/assets",
+        Permission.RECORDS_EDIT,
+        201,
+        {"asset_id": "{a}"},
+    ),
+    Route("DELETE", "/api/workspaces/{t}/risks/{r}/assets/{a3}", Permission.RECORDS_EDIT, 204),
+    Route(
+        "POST",
+        "/api/workspaces/{t}/risks/{r}/controls",
+        Permission.RECORDS_EDIT,
+        201,
+        {"control_id": "{c}"},
+    ),
+    Route("DELETE", "/api/workspaces/{t}/risks/{r}/controls/{c3}", Permission.RECORDS_EDIT, 204),
+    Route("GET", "/api/workspaces/{t}/controls", Permission.WORKSPACE_READ, 200),
+    Route(
+        "POST",
+        "/api/workspaces/{t}/controls",
+        Permission.RECORDS_EDIT,
+        201,
+        {
+            "title": "Matrix control",
+            "statement": "s",
+            "objective": "o",
+            "type": "preventive",
+            "nature": "manual",
+            "frequency": "monthly",
+            "owner_user_id": "{o}",
+        },
+    ),
+    Route("GET", "/api/workspaces/{t}/controls/{c}", Permission.WORKSPACE_READ, 200),
+    Route(
+        "PATCH",
+        "/api/workspaces/{t}/controls/{c}",
+        Permission.RECORDS_EDIT,
+        200,
+        {"status": "retired"},
+    ),
+    Route("POST", "/api/workspaces/{t}/controls/{c}/archive", Permission.RECORDS_EDIT, 200),
+    Route("POST", "/api/workspaces/{t}/controls/{c}/unarchive", Permission.RECORDS_EDIT, 200),
+    Route(
+        "POST",
+        "/api/workspaces/{t}/controls/{c}/mappings",
+        Permission.RECORDS_EDIT,
+        201,
+        {"framework_ref_id": "{fr}", "rationale": "Matrix mapping rationale"},
+    ),
+    Route("DELETE", "/api/workspaces/{t}/controls/{c}/mappings/{mp}", Permission.RECORDS_EDIT, 204),
+    Route("GET", "/api/workspaces/{t}/framework-refs", Permission.WORKSPACE_READ, 200),
 ]
 
-SNAPSHOT_SUFFIXES = ("", "/members")
+# Placeholder -> OpenAPI path parameter (for the route-coverage guard).
+PLACEHOLDERS = {
+    "{t}": "{workspace_id}",
+    "{m}": "{user_id}",
+    "{a}": "{asset_id}",
+    "{a3}": "{to_asset_id}",
+    "{r}": "{risk_id}",
+    "{c}": "{control_id}",
+    "{c3}": "{control_id}",
+    "{mp}": "{mapping_id}",
+}
+# DELETE /risks/{r}/assets/{a3} names its second parameter asset_id, not to_asset_id.
+PARAM_OVERRIDES = {
+    "/api/workspaces/{t}/risks/{r}/assets/{a3}": (
+        "/api/workspaces/{workspace_id}/risks/{risk_id}/assets/{asset_id}"
+    ),
+}
+
+SNAPSHOT_SUFFIXES = (
+    "",
+    "/members",
+    "/assets?include_archived=true",
+    "/risks?include_archived=true",
+    "/controls?include_archived=true",
+)
 MEMBER_ROLES = [role.value for role in WorkspaceRole]
 CALLERS = ["anonymous", "outsider", "other_workspace_owner", *MEMBER_ROLES]
 
@@ -77,6 +208,7 @@ class Scenario:
     workspace_id: str
     target_member_id: str
     world: World
+    ids: dict[str, str]
 
 
 @pytest.fixture
@@ -90,14 +222,100 @@ def scenario(world: World) -> Scenario:
         world.add_member(workspace, members[role.value].user, role)
     world.add_member(workspace, target, WorkspaceRole.VIEWER)
     world.workspace("globex", other_owner.user)
-    return Scenario(members, outsider, other_owner, str(workspace.id), str(target.id), world)
+    ids = _register_fixture(members["owner"], str(workspace.id))
+    return Scenario(members, outsider, other_owner, str(workspace.id), str(target.id), world, ids)
+
+
+def _register_fixture(owner: Actor, workspace_id: str) -> dict[str, str]:
+    """Assets a, a2, a3 (a depends on a3), risk r linked to a3 and c3, control c with a
+    mapping mp, and a second catalog reference fr for adding a mapping."""
+    base = f"/api/workspaces/{workspace_id}"
+    owner_id = str(owner.user.id)
+
+    def asset(name: str) -> str:
+        body = {
+            "kind": "application",
+            "name": name,
+            "owner_user_id": owner_id,
+            "classification": "internal",
+            "criticality": 2,
+        }
+        resp = owner.post(f"{base}/assets", json=body)
+        assert resp.status_code == 201, resp.text
+        return str(resp.json()["id"])
+
+    def control(title: str) -> str:
+        body = {
+            "title": title,
+            "statement": "s",
+            "objective": "o",
+            "type": "preventive",
+            "nature": "manual",
+            "frequency": "monthly",
+            "owner_user_id": owner_id,
+        }
+        resp = owner.post(f"{base}/controls", json=body)
+        assert resp.status_code == 201, resp.text
+        return str(resp.json()["id"])
+
+    a, a2, a3 = asset("A"), asset("A2"), asset("A3")
+    c, c3 = control("C"), control("C3")
+    assert (
+        owner.post(f"{base}/assets/{a}/dependencies", json={"to_asset_id": a3}).status_code == 201
+    )
+    risk = owner.post(
+        f"{base}/risks",
+        json={
+            "title": "R",
+            "scenario": "s",
+            "threat": "t",
+            "vulnerability": "v",
+            "impact_description": "i",
+            "owner_user_id": owner_id,
+            "treatment": "mitigate",
+            "review_date": "2027-06-30",
+        },
+    )
+    assert risk.status_code == 201, risk.text
+    r = str(risk.json()["id"])
+    assert owner.post(f"{base}/risks/{r}/assets", json={"asset_id": a3}).status_code == 201
+    assert owner.post(f"{base}/risks/{r}/controls", json={"control_id": c3}).status_code == 201
+    refs = owner.get(f"{base}/framework-refs?framework=NIST-CSF&q=PR.AA").json()
+    first, second = refs[0]["id"], refs[1]["id"]
+    mapped = owner.post(
+        f"{base}/controls/{c}/mappings",
+        json={"framework_ref_id": first, "rationale": "Fixture mapping rationale"},
+    )
+    assert mapped.status_code == 201, mapped.text
+    mp = mapped.json()["mappings"][0]["id"]
+    return {
+        "o": owner_id,
+        "a": a,
+        "a2": a2,
+        "a3": a3,
+        "r": r,
+        "c": c,
+        "c3": c3,
+        "mp": str(mp),
+        "fr": str(second),
+    }
+
+
+def _fill(value: Any, ids: dict[str, str]) -> Any:
+    if isinstance(value, str) and value.startswith("{") and value.endswith("}"):
+        key = value[1:-1]
+        if key in ids:
+            return int(ids[key]) if key == "fr" else ids[key]
+    if isinstance(value, dict):
+        return {k: _fill(v, ids) for k, v in value.items()}
+    return value
 
 
 def _call(
     s: Scenario, caller: str, route: Route, workspace_id: str | None = None
 ) -> httpx.Response:
-    path = route.path.format(t=workspace_id or s.workspace_id, m=s.target_member_id)
-    kwargs: dict[str, Any] = {"json": route.body, "headers": {}}
+    path = route.path.format(t=workspace_id or s.workspace_id, m=s.target_member_id, **s.ids)
+    kwargs: dict[str, Any] = {"json": _fill(route.body, s.ids), "headers": {}}
     if caller == "anonymous":
         resp: httpx.Response = s.world.client().request(route.method, path, **kwargs)
         return resp
@@ -161,10 +379,14 @@ def test_removed_member_loses_access_immediately(scenario: Scenario) -> None:
 
 
 def test_every_workspace_route_is_in_matrix(scenario: Scenario) -> None:
-    covered = {
-        (r.method, r.path.replace("{t}", "{workspace_id}").replace("{m}", "{user_id}"))
-        for r in ROUTES
-    }
+    def to_openapi(path: str) -> str:
+        if path in PARAM_OVERRIDES:
+            return PARAM_OVERRIDES[path]
+        for placeholder, param in PLACEHOLDERS.items():
+            path = path.replace(placeholder, param)
+        return path
+
+    covered = {(r.method, to_openapi(r.path)) for r in ROUTES}
     # The OpenAPI schema lists every mounted operation regardless of router nesting.
     actual = {
         (method.upper(), path)
@@ -190,8 +412,6 @@ def test_every_route_requires_authentication(scenario: Scenario) -> None:
         for method in operations:
             if (method.upper(), path) in public:
                 continue
-            concrete = path.replace("{workspace_id}", str(uuid.uuid4())).replace(
-                "{user_id}", str(uuid.uuid4())
-            )
+            concrete = re.sub(r"\{[a-z_]+\}", lambda _: str(uuid.uuid4()), path)
             resp = anon.request(method.upper(), concrete, json={})
             assert resp.status_code == 401, f"{method.upper()} {path} -> {resp.status_code}"

@@ -6,6 +6,12 @@ import { EmptyState } from "../components/States";
 import { AuthProvider, useAuth } from "../features/auth/AuthProvider";
 import { LoginPage } from "../features/auth/LoginPage";
 import { Overview } from "../features/overview/Overview";
+import { AssetDetailPage } from "../features/register/AssetDetailPage";
+import { AssetsPage } from "../features/register/AssetsPage";
+import { ControlDetailPage } from "../features/register/ControlDetailPage";
+import { ControlsPage } from "../features/register/ControlsPage";
+import { RiskDetailPage } from "../features/register/RiskDetailPage";
+import { RisksPage } from "../features/register/RisksPage";
 import { SettingsPage } from "../features/settings/SettingsPage";
 import { WorkspaceProvider, useWorkspace } from "../features/workspaces/WorkspaceProvider";
 import { NAV_ITEMS } from "./navigation";
@@ -37,6 +43,9 @@ function AuthGate() {
 
 function crumbFor(pathname: string): string {
   if (pathname.startsWith("/settings")) return "Settings";
+  if (pathname.startsWith("/risks")) return "Risks";
+  if (pathname.startsWith("/assets")) return "Assets";
+  if (pathname.startsWith("/controls")) return "Controls";
   if (pathname === "/") return "Overview";
   return "Not found";
 }
@@ -169,6 +178,12 @@ function Shell() {
         <main id="main" className="mx-auto w-full max-w-5xl px-4 py-6 sm:px-6">
           <Routes>
             <Route path="/" element={<Overview />} />
+            <Route path="/risks" element={<RisksPage />} />
+            <Route path="/risks/:riskId" element={<RiskDetailPage />} />
+            <Route path="/assets" element={<AssetsPage />} />
+            <Route path="/assets/:assetId" element={<AssetDetailPage />} />
+            <Route path="/controls" element={<ControlsPage />} />
+            <Route path="/controls/:controlId" element={<ControlDetailPage />} />
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="*" element={<EmptyState title="Page not found" />} />
           </Routes>

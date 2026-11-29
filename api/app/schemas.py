@@ -4,12 +4,24 @@ attributes such as ``role``, ``workspace_id`` or ``user_id`` (mass assignment)."
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
-from typing import Annotated, Any
+from datetime import date, datetime
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
-from app.models import ActorType, AuditOutcome, WorkspaceRole
+from app.models import (
+    ActorType,
+    AssetKind,
+    AuditOutcome,
+    Classification,
+    ControlFrequency,
+    ControlNature,
+    ControlStatus,
+    ControlType,
+    RiskStatus,
+    Treatment,
+    WorkspaceRole,
+)
 
 # Login identifier, not a deliverable address: synthetic accounts use the reserved .local TLD.
 # Pydantic checks the pattern before to_lower, so the pattern must accept upper case.
@@ -125,3 +137,242 @@ class AuditEventOut(BaseModel):
     resource_id: str | None
     correlation_id: str | None
     details: dict[str, Any]
+
+
+# --- The register (M2) ---------------------------------------------------------------------
+
+Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=160)]
+Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+LongText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)]
+OptionalText = Annotated[str, StringConstraints(strip_whitespace=True, max_length=4000)]
+
+# Fixed wording wherever a framework mapping appears (ADR-009); no compliance percentage.
+MAPPING_DISCLAIMER = (
+    "Indicative mapping for orientation. Not a certification, audit opinion or statement "
+    "of compliance."
+)
+
+
+class _Patch(StrictModel):
+    """PATCH bodies: every field optional, but at least one must be present."""
+
+    @model_validator(mode="after")
+    def _not_empty(self) -> _Patch:
+        if not self.model_fields_set:
+            raise ValueError("provide at least one field to change")
+        for field in self.model_fields_set:
+            if getattr(self, field) is None:
+                raise ValueError(f"{field} cannot be null")
+        return self
+
+
+class OwnerOut(BaseModel):
+    user_id: uuid.UUID
+    display_name: str
+    is_member: bool  # owners who later leave the workspace are shown as such
+
+
+class AssetBrief(BaseModel):
+    id: uuid.UUID
+    ref: str
+    name: str
+    kind: AssetKind
+    archived: bool
+
+
+class RiskBrief(BaseModel):
+    id: uuid.UUID
+    ref: str
+    title: str
+    status: RiskStatus
+    archived: bool
+
+
+class ControlBrief(BaseModel):
+    id: uuid.UUID
+    ref: str
+    title: str
+    status: ControlStatus
+    archived: bool
+
+
+class AssetCreate(StrictModel):
+    kind: AssetKind
+    name: Name
+    description: OptionalText = ""
+    owner_user_id: uuid.UUID
+    classification: Classification
+    criticality: int = Field(ge=1, le=5)
+
+
+class AssetUpdate(_Patch):
+    kind: AssetKind | None = None
+    name: Name | None = None
+    description: OptionalText | None = None
+    owner_user_id: uuid.UUID | None = None
+    classification: Classification | None = None
+    criticality: int | None = Field(default=None, ge=1, le=5)
+
+
+class AssetOut(BaseModel):
+    id: uuid.UUID
+    ref: str
+    kind: AssetKind
+    name: str
+    description: str
+    classification: Classification
+    criticality: int
+    owner: OwnerOut
+    archived_at: datetime | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class AssetDetailOut(AssetOut):
+    depends_on: list[AssetBrief]
+    depended_on_by: list[AssetBrief]
+    risks: list[RiskBrief]
+
+
+class DependencyAdd(StrictModel):
+    to_asset_id: uuid.UUID
+
+
+class RiskCreate(StrictModel):
+    title: Title
+    scenario: LongText
+    threat: LongText
+    vulnerability: LongText
+    impact_description: LongText
+    owner_user_id: uuid.UUID
+    treatment: Treatment
+    # `accepted` is reachable only through an approved risk acceptance (M6).
+    status: Literal["draft", "open"] = "draft"
+    review_date: date
+
+
+class RiskUpdate(_Patch):
+    title: Title | None = None
+    scenario: LongText | None = None
+    threat: LongText | None = None
+    vulnerability: LongText | None = None
+    impact_description: LongText | None = None
+    owner_user_id: uuid.UUID | None = None
+    treatment: Treatment | None = None
+    status: Literal["draft", "open", "closed"] | None = None
+    review_date: date | None = None
+
+
+class RiskOut(BaseModel):
+    id: uuid.UUID
+    ref: str
+    title: str
+    scenario: str
+    threat: str
+    vulnerability: str
+    impact_description: str
+    treatment: Treatment
+    status: RiskStatus
+    review_date: date
+    owner: OwnerOut
+    archived_at: datetime | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class LinkedControlOut(ControlBrief):
+    note: str
+
+
+class RiskDetailOut(RiskOut):
+    assets: list[AssetBrief]
+    controls: list[LinkedControlOut]
+
+
+class RiskAssetLink(StrictModel):
+    asset_id: uuid.UUID
+
+
+class RiskControlLink(StrictModel):
+    control_id: uuid.UUID
+    note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)] = ""
+
+
+class RiskHistoryOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    field: str
+    before: str | None
+    after: str | None
+    actor_user_id: uuid.UUID | None
+    changed_at: datetime
+
+
+class ControlCreate(StrictModel):
+    title: Title
+    statement: LongText
+    objective: LongText
+    type: ControlType
+    nature: ControlNature
+    frequency: ControlFrequency
+    owner_user_id: uuid.UUID
+    status: ControlStatus = ControlStatus.ACTIVE
+
+
+class ControlUpdate(_Patch):
+    title: Title | None = None
+    statement: LongText | None = None
+    objective: LongText | None = None
+    type: ControlType | None = None
+    nature: ControlNature | None = None
+    frequency: ControlFrequency | None = None
+    owner_user_id: uuid.UUID | None = None
+    status: ControlStatus | None = None
+
+
+class ControlOut(BaseModel):
+    id: uuid.UUID
+    ref: str
+    title: str
+    statement: str
+    objective: str
+    type: ControlType
+    nature: ControlNature
+    frequency: ControlFrequency
+    status: ControlStatus
+    owner: OwnerOut
+    archived_at: datetime | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class FrameworkRefOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    framework: str
+    framework_version: str
+    ref_id: str
+    label: str
+
+
+class MappingOut(BaseModel):
+    id: uuid.UUID
+    framework_ref: FrameworkRefOut
+    rationale: str
+
+
+class ControlDetailOut(ControlOut):
+    mappings: list[MappingOut]
+    mapping_disclaimer: str = MAPPING_DISCLAIMER
+    risks: list[RiskBrief]
+
+
+class MappingAdd(StrictModel):
+    framework_ref_id: int = Field(ge=1)
+    rationale: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=10, max_length=1000)
+    ]
+
+
+class Page[T](BaseModel):
+    items: list[T]
+    total: int

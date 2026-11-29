@@ -1,6 +1,15 @@
 # Limitations
 
-Updated every milestone. At M0:
+Updated every milestone. At M1:
+
+* **Workspaces and accounts are created with the operator CLI only.** There is no self-signup and no self-service password reset.
+* **The login rate limiter is in memory, per API process.** It resets on restart, and it assumes a single uvicorn worker, which is how the compose stack runs.
+* **Adding a member reveals whether an email has an account.** An owner who adds an unknown email gets "No active user with that email". Owners are trusted to that extent.
+* **A removal preview expires after 5 minutes.** If anything about the member changes before confirming, the removal is refused and must be previewed again. This is by design.
+* **Roles are coarse.** The four roles are a ladder. Finer rules (an approver must not be the requester, a validator must not be the owner) arrive as separation-of-duties checks in M5–M6.
+* **Risks, controls, evidence and the rest are not built yet.** The navigation shows them as planned, with their milestone.
+
+At M0:
 
 * **Foundation only.** The stack, configuration, probes, logging, redaction and the least-privilege database role exist. Accounts, workspaces and every risk and control feature arrive in M1–M8.
 * **Local deployment only.** Plain HTTP on 127.0.0.1, one host, no TLS. It is not designed or tested for internet exposure.

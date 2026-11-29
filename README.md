@@ -2,7 +2,15 @@
 
 A lightweight workspace that connects business assets, risks, controls, assessments, evidence and remediation, so that every assurance claim traces back to records. **A control is not effective merely because a policy document exists.** Effectiveness is derived from completed tests and current evidence, never typed in.
 
-> **Status: M0 (foundation).**
+> **Status: M1 (accounts, workspaces, isolation, audit).**
+> * **Accounts** come from the operator CLI. Sessions use a cookie with HMAC CSRF and an Origin allowlist (ADR-002), Argon2id passwords and login rate limits.
+> * **Workspaces have four roles:** viewer < contributor < assessor < owner (PLAN §1.3). Every route is checked server-side. An authorisation matrix tests every route against 7 caller types, with no existence oracle and a route-coverage guard.
+> * **Mass assignment is refused:** smuggled `workspace_id`, `is_demo` or role claims return 422.
+> * **The audit trail is append-only**, through triggers plus the least-privilege runtime role.
+> * **Destructive actions follow ADR-007:** a preview with the exact impact, a 5-minute token bound to the user, the resource and that impact, a typed confirmation, and an audit row. Member removal uses it first.
+> * **Settings → Members and the audit timeline.** `seed-demo` creates two labelled demo workspaces, with two owners in Northwind so that separation of duties can be shown later.
+>
+> **Earlier, M0 (foundation).**
 > * **Stack:** Docker Compose with `db`, `migrate`, `api` and `web`. Every container is hardened: non-root, read-only root filesystem, `cap_drop: ALL`, `no-new-privileges`.
 > * **No outbound traffic:** the API sits on an internal network with no egress. CI proves it with TCP probes plus a positive control.
 > * **Fail-fast configuration** (`CONTROLROOM_` prefix): weak or placeholder secrets are refused, and error messages never echo values.
@@ -10,7 +18,7 @@ A lightweight workspace that connects business assets, risks, controls, assessme
 > * **Least-privilege database role from day one (ADR-004).** The API connects as a role that owns nothing and cannot change the schema. This is tested and re-checked live in CI.
 > * **Hardened database image:** Postgres 17.11 by digest, patched packages, no `gosu`, runs as `postgres`. Trivy scans every image.
 >
-> Accounts and workspaces arrive in M1, then assets, risks and controls (M2), the risk matrix (M3), evidence (M4), assessments (M5), remediation and acceptance (M6), reports (M7), finding import (M8) and release hardening (M9). See [PLAN.md](PLAN.md).
+> Next: assets, risks and controls (M2), the risk matrix (M3), evidence (M4), assessments (M5), remediation and acceptance (M6), reports (M7), finding import (M8) and release hardening (M9). See [PLAN.md](PLAN.md).
 
 ## Quick start
 
@@ -46,6 +54,7 @@ Open <http://127.0.0.1:8080>.
   * [002 Sessions and CSRF](docs/adr/002-sessions-and-csrf.md)
   * [004 Least-privilege DB role](docs/adr/004-least-privilege-db-role.md)
   * [006 Ordinal risk matrix](docs/adr/006-ordinal-risk-matrix.md)
+  * [007 Destructive-action protocol](docs/adr/007-destructive-action-protocol.md)
   * [009 Framework catalog licensing](docs/adr/009-framework-catalog-licensing.md)
 
 All data is synthetic. ControlRoom connects to nothing outside its own stack.

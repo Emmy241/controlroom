@@ -173,6 +173,31 @@ function EvidenceDetailView({ workspace, id }: { workspace: Workspace; id: strin
           </ul>
         )}
       </Section>
+
+      <Section id="evidence-used-by" title="Relied on by tests">
+        {e.used_by.length === 0 ? (
+          <p className="text-sm text-muted">No test record is bound to this evidence.</p>
+        ) : (
+          <>
+            <ul aria-label="Tests relying on this evidence" className="space-y-1 text-sm">
+              {e.used_by.map((u) => (
+                <li key={`${u.test_ref}-${String(u.version_no)}`}>
+                  <Link to={`/assessments/${u.assessment_id}`} className="underline">
+                    <span className="font-mono text-xs">{u.assessment_ref}</span>
+                  </Link>{" "}
+                  · test <span className="font-mono text-xs">{u.test_ref}</span> · v{u.version_no}{" "}
+                  <span className="text-xs text-muted">
+                    ({u.assessment_status.replace("_", " ")})
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <p className="mt-2 text-xs text-muted">
+              Bound versions cannot be deleted. Upload a new version to supersede one.
+            </p>
+          </>
+        )}
+      </Section>
     </article>
   );
 }

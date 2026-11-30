@@ -266,6 +266,47 @@ ROUTES = [
         409,
         {"confirm_token": "9999999999." + "0" * 64, "confirm": "EVD-001"},
     ),
+    # --- M5: assessments, test records and conclusions ---
+    Route("GET", "/api/workspaces/{t}/assessments", Permission.WORKSPACE_READ, 200),
+    Route(
+        "POST",
+        "/api/workspaces/{t}/assessments",
+        Permission.ASSURANCE_PERFORM,
+        201,
+        {
+            "control_id": "{c}",
+            "period_start": "2026-01-01",
+            "period_end": "2026-03-31",
+            "assessor_user_id": "{o}",
+        },
+    ),
+    Route("GET", "/api/workspaces/{t}/assessments/{asm}", Permission.WORKSPACE_READ, 200),
+    Route(
+        "POST",
+        "/api/workspaces/{t}/assessments/{asm}/tests",
+        Permission.ASSURANCE_PERFORM,
+        201,
+        {
+            "kind": "design",
+            "procedure": "Walk through the control",
+            "population_description": "All admin accounts",
+            "sample_size": 1,
+            "sampling_method": "Walkthrough",
+            "expected_result": "Configured as designed",
+            "observed_result": "Configured as designed",
+            "result": "pass",
+            "performed_at": "2026-04-01",
+            "evidence_version_ids": ["{ev}"],
+        },
+    ),
+    # The assessment's control is owned by a viewer, so concluding is never self-assessment.
+    Route(
+        "POST",
+        "/api/workspaces/{t}/assessments/{asm}/conclude",
+        Permission.ASSURANCE_PERFORM,
+        200,
+        {"design_conclusion": "not_tested", "operating_conclusion": "not_tested"},
+    ),
 ]
 
 # Placeholder -> OpenAPI path parameter (for the route-coverage guard).
@@ -283,6 +324,7 @@ PLACEHOLDERS = {
     "{er}": "{evidence_id}",
     "{ev}": "{version_id}",
     "{erv}": "{version_id}",
+    "{asm}": "{assessment_id}",
 }
 # DELETE /risks/{r}/assets/{a3} names its second parameter asset_id, not to_asset_id.
 PARAM_OVERRIDES = {
@@ -299,6 +341,7 @@ SNAPSHOT_SUFFIXES = (
     "/controls?include_archived=true",
     "/matrix/versions",
     "/evidence",
+    "/assessments",
 )
 MEMBER_ROLES = [role.value for role in WorkspaceRole]
 CALLERS = ["anonymous", "outsider", "other_workspace_owner", *MEMBER_ROLES]
@@ -327,6 +370,7 @@ def scenario(world: World) -> Scenario:
     world.add_member(workspace, target, WorkspaceRole.VIEWER)
     world.workspace("globex", other_owner.user)
     ids = _register_fixture(members["owner"], str(workspace.id))
+    ids["asm"] = _assessment_fixture(members["owner"], str(workspace.id), str(target.id))
     return Scenario(members, outsider, other_owner, str(workspace.id), str(target.id), world, ids)
 
 
@@ -437,6 +481,35 @@ def _evidence_fixture(owner: Actor, base: str, owner_id: str) -> dict[str, str]:
     return ids
 
 
+def _assessment_fixture(owner: Actor, workspace_id: str, control_owner_id: str) -> str:
+    """Assessment asm on a control owned by the viewer `target` (not by any caller)."""
+    base = f"/api/workspaces/{workspace_id}"
+    control = owner.post(
+        f"{base}/controls",
+        json={
+            "title": "Assessed control",
+            "statement": "s",
+            "objective": "o",
+            "type": "preventive",
+            "nature": "manual",
+            "frequency": "monthly",
+            "owner_user_id": control_owner_id,
+        },
+    )
+    assert control.status_code == 201, control.text
+    created = owner.post(
+        f"{base}/assessments",
+        json={
+            "control_id": control.json()["id"],
+            "period_start": "2026-01-01",
+            "period_end": "2026-03-31",
+            "assessor_user_id": str(owner.user.id),
+        },
+    )
+    assert created.status_code == 201, created.text
+    return str(created.json()["id"])
+
+
 def _fill(value: Any, ids: dict[str, str]) -> Any:
     if isinstance(value, str) and value.startswith("{") and value.endswith("}"):
         key = value[1:-1]
@@ -444,6 +517,8 @@ def _fill(value: Any, ids: dict[str, str]) -> Any:
             return int(ids[key]) if key == "fr" else ids[key]
     if isinstance(value, dict):
         return {k: _fill(v, ids) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_fill(v, ids) for v in value]
     return value
 
 

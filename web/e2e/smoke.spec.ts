@@ -141,7 +141,7 @@ test("create an asset, a risk and a control, link them and map the control", asy
   const controls = page.getByRole("region", { name: /^Controls/ });
   await selectByText(controls.getByLabel(/Link a control/), new RegExp(tag));
   await controls.getByRole("button", { name: "Link" }).click();
-  await expect(controls.getByText(/Effectiveness: Not tested/)).toBeVisible();
+  await expect(controls.getByText("Not tested (never assessed)")).toBeVisible();
 
   await page.getByRole("button", { name: "Edit" }).click();
   await page
@@ -168,7 +168,8 @@ test("create an asset, a risk and a control, link them and map the control", asy
   await rateForm.getByLabel(/^Impact/).selectOption("4");
   await rateForm.getByLabel(/^Rationale/).fill("Ownership checks deployed on every handler.");
   await rateForm.getByRole("button", { name: "Add rating" }).click();
-  await expect(ratings.getByText(/control status unknown until assessed/)).toBeVisible();
+  // M5: an untested control never supports a lower residual band.
+  await expect(ratings.getByText(/Unsupported reduction: .*no current tested/)).toBeVisible();
   await expect(
     page.getByRole("list", { name: "Rating history" }).getByRole("listitem"),
   ).toHaveCount(2);
@@ -245,4 +246,125 @@ test("add evidence, upload a file, verify its checksum, download it and delete i
   await dialog.getByRole("button", { name: "Delete permanently" }).click();
   await expect(page.getByRole("heading", { name: "Evidence", exact: true })).toBeVisible();
   await expect(page.getByText(`Access review ${tag}`)).toHaveCount(0);
+});
+
+test("assess a control: record a test bound to evidence, get refused, then conclude", async ({
+  page,
+}) => {
+  const tag = Date.now().toString(36);
+  const day = (offset: number) =>
+    new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+  await signIn(page);
+  const me = ((await page.locator(`[title="${EMAIL}"]`).textContent()) ?? "").trim();
+
+  // The control must belong to someone else: its owner may not conclude it (self-assessment).
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
+  const addMember = page.getByRole("form", { name: "Add member" });
+  await addMember.getByLabel(/Member email/).fill(MEMBER_EMAIL);
+  await addMember.getByLabel("Role").selectOption("contributor");
+  await addMember.getByRole("button", { name: "Add member" }).click();
+  const memberRow = page.getByRole("row").filter({ hasText: MEMBER_EMAIL });
+  await expect(memberRow).toBeVisible();
+
+  await page.getByRole("link", { name: "Evidence", exact: true }).click();
+  await page.getByRole("button", { name: "New evidence" }).click();
+  const evidenceForm = page.getByRole("form", { name: "New evidence" });
+  await evidenceForm.getByLabel(/^Title/).fill(`Restore log ${tag}`);
+  await evidenceForm.getByLabel(/^Source \(required\)/).fill("Backup console export");
+  await evidenceForm.getByLabel(/^Source kind/).selectOption("system_export");
+  await evidenceForm.getByLabel(/^Owner/).selectOption({ index: 1 });
+  await evidenceForm.getByLabel(/^Confidentiality/).selectOption("internal");
+  await evidenceForm.getByLabel(/^Collected on/).fill(day(0));
+  await evidenceForm.getByLabel(/^Review by/).fill("2030-01-31");
+  await evidenceForm.getByRole("button", { name: "Create evidence" }).click();
+  const addVersion = page.getByRole("form", { name: "Add a version" });
+  await addVersion.getByLabel(/^File/).setInputFiles({
+    name: "restore.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from(`job,result\nrestore-${tag},ok\n`),
+  });
+  await addVersion.getByRole("button", { name: "Add version" }).click();
+  await expect(page.getByRole("list", { name: "Evidence versions" })).toContainText("restore.csv");
+
+  await page.getByRole("link", { name: "Controls", exact: true }).click();
+  await page.getByRole("button", { name: "New control" }).click();
+  const controlForm = page.getByRole("form", { name: "New control" });
+  await controlForm.getByLabel(/^Title/).fill(`Monthly restore test ${tag}`);
+  await controlForm.getByLabel(/^Control statement/).fill("A restore is tested every month.");
+  await controlForm.getByLabel(/^Objective/).fill("Prove backups can be restored.");
+  const owner = controlForm.getByLabel(/^Owner/);
+  const other = await owner
+    .locator("option:not([disabled])")
+    .evaluateAll(
+      (opts, name) => opts.find((o) => o.textContent !== name)?.getAttribute("value"),
+      me,
+    );
+  await owner.selectOption(other ?? "");
+  await controlForm.getByRole("button", { name: "Create control" }).click();
+  await expect(
+    page.getByRole("heading", { name: new RegExp(`Monthly restore test ${tag}`) }),
+  ).toBeVisible();
+  await expect(page.getByText("This control has never been assessed.")).toBeVisible();
+  await expect(page.getByText("Not tested (never assessed)")).toHaveCount(1);
+
+  await page.getByRole("link", { name: "New assessment of this control" }).click();
+  const newAssessment = page.getByRole("form", { name: "New assessment" });
+  await newAssessment.getByLabel(/^Period start/).fill(day(-30));
+  await newAssessment.getByLabel(/^Period end/).fill(day(0));
+  await newAssessment.getByLabel(/^Assessor/).selectOption({ index: 1 });
+  await newAssessment.getByRole("button", { name: "Create assessment" }).click();
+  await expect(
+    page.getByRole("heading", { name: new RegExp(`ASM-\\d+ Monthly restore test ${tag}`) }),
+  ).toBeVisible();
+
+  await page.getByRole("button", { name: "Record a test" }).click();
+  const testForm = page.getByRole("form", { name: "Record a test" });
+  await testForm
+    .getByLabel(/^Procedure/)
+    .fill("Walk through the restore runbook and job schedule.");
+  await testForm.getByLabel(/^Population \(required\)/).fill("The monthly restore job");
+  await testForm.getByLabel(/^Sampling method/).fill("Walkthrough");
+  await testForm.getByLabel(/^Expected result/).fill("A restore job is scheduled monthly.");
+  await testForm.getByLabel(/^Observed result/).fill("Scheduled monthly; last run succeeded.");
+  await testForm.getByLabel(/^Performed on/).fill(day(0));
+  await selectByText(testForm.getByLabel(/^Evidence/), new RegExp(`Restore log ${tag}`));
+  await testForm.getByRole("button", { name: "Bind version" }).click();
+  await expect(testForm.getByText(new RegExp(`EVD-\\d+ v1 Restore log ${tag}`))).toBeVisible();
+  await testForm.getByRole("button", { name: "Record test" }).click();
+  const tests = page.getByRole("region", { name: "Test records (1)" });
+  await expect(tests.getByText("Checksum verified")).toBeVisible();
+  await expect(tests.getByText(/sha256 [0-9a-f]{16}/)).toBeVisible();
+
+  // Operating effective without an operating test is refused, with the reasons listed.
+  const conclude = page.getByRole("form", { name: "Conclude assessment" });
+  await conclude.getByLabel(/^Design effectiveness/).selectOption("effective");
+  await conclude.getByLabel(/^Operating effectiveness/).selectOption("effective");
+  await expect(conclude.getByText(/Not supported yet: No performed operating test/)).toBeVisible();
+  await conclude.getByLabel(/^Design rationale/).fill("The walkthrough confirmed the design.");
+  await conclude.getByLabel(/^Operating rationale/).fill("No operating sample was taken yet.");
+  await conclude.getByRole("button", { name: "Record conclusion" }).click();
+  await expect(conclude.getByText("The conclusion was refused:")).toBeVisible();
+  await expect(conclude.getByText(/Operating: .*performed operating test/)).toBeVisible();
+
+  await conclude.getByLabel(/^Operating effectiveness/).selectOption("not_tested");
+  await conclude.getByRole("button", { name: "Record conclusion" }).click();
+  const conclusion = page.getByRole("region", { name: "Conclusion" });
+  await expect(conclusion.getByText("Design: Effective")).toBeVisible();
+  await expect(conclusion.getByText("Operating: Not tested")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Record a test" })).toHaveCount(0);
+
+  // Derived effectiveness: design alone is not "effective".
+  await page
+    .getByRole("link", { name: new RegExp(`Monthly restore test ${tag}`) })
+    .first()
+    .click();
+  await expect(page.getByText("Not tested (operating effectiveness not tested)")).toBeVisible();
+
+  // Clean up the membership (the destructive-action protocol again).
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
+  await memberRow.getByRole("button", { name: /^Remove / }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel(/to confirm/).fill(MEMBER_EMAIL);
+  await dialog.getByRole("button", { name: "Remove member" }).click();
+  await expect(memberRow).toHaveCount(0);
 });

@@ -27,6 +27,8 @@ APPEND_ONLY_TABLES = (
     "matrix_versions",
     "evidence_versions",
     "evidence_verifications",
+    "test_records",
+    "test_evidence",
 )
 READ_ONLY_TABLES = ("alembic_version", "framework_refs")
 

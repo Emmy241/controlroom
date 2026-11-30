@@ -69,6 +69,16 @@ const ASSET = {
   archived_at: null,
   ...STAMP,
 };
+const NEVER_ASSESSED = {
+  state: "not_tested",
+  reason: "never_assessed",
+  label: "Not tested (never assessed)",
+  design: "not_tested",
+  operating: "not_tested",
+  with_exceptions: false,
+  assessment_ref: null,
+  valid_until: null,
+};
 const CONTROL = {
   id: "c1",
   ref: "CTL-001",
@@ -81,6 +91,7 @@ const CONTROL = {
   status: "active",
   owner: ALICE,
   archived_at: null,
+  effectiveness: NEVER_ASSESSED,
   ...STAMP,
 };
 const NO_RATINGS = {
@@ -245,6 +256,7 @@ describe("risks", () => {
             status: "active",
             archived: false,
             note: "Primary mitigation",
+            effectiveness: NEVER_ASSESSED,
           },
         ],
       },
@@ -272,7 +284,7 @@ describe("risks", () => {
     renderAt("/risks/r1");
     const controls = await screen.findByRole("region", { name: "Controls (1)" });
     expect(within(controls).getByText("Primary mitigation")).toBeInTheDocument();
-    expect(within(controls).getByText(/Effectiveness: Not tested/)).toBeInTheDocument();
+    expect(within(controls).getByText("Not tested (never assessed)")).toBeInTheDocument();
     expect(within(controls).queryByText("Effective")).not.toBeInTheDocument();
     expect(screen.getByText(/not probabilities/)).toBeInTheDocument();
     const history = await screen.findByRole("list", { name: "Risk history" });
@@ -301,6 +313,8 @@ describe("controls", () => {
         ],
         mapping_disclaimer: DISCLAIMER,
         risks: [],
+        assessments: [],
+        effectiveness_note: "Effectiveness is derived from concluded assessments.",
       },
     });
     routes["GET /api/workspaces/w1/framework-refs?framework=NIST-CSF&limit=300"] = () => ({
@@ -314,7 +328,8 @@ describe("controls", () => {
     const section = await screen.findByRole("region", { name: "Framework references" });
     expect(within(section).getByText(DISCLAIMER)).toBeInTheDocument();
     expect(within(section).getByText("NIST CSF 2.0 PR.AA-05")).toBeInTheDocument();
-    expect(screen.getByText(/Not tested/)).toBeInTheDocument();
+    expect(screen.getByText("Not tested (never assessed)")).toBeInTheDocument();
+    expect(screen.getByText("This control has never been assessed.")).toBeInTheDocument();
     const user = userEvent.setup();
     const form = within(within(section).getByRole("form", { name: "Add framework reference" }));
     await form.findByRole("option", { name: /PR.AA-06/ });

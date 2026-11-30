@@ -132,6 +132,10 @@ class Workspace(Base):
     timezone: Mapped[str] = mapped_column(
         String(64), nullable=False, default="UTC", server_default="UTC"
     )
+    # A concluded assessment stays current until period end + this many months (M5, ADR-005).
+    assessment_validity_months: Mapped[int] = mapped_column(
+        SmallInteger, nullable=False, default=12, server_default=text("12")
+    )
     # The active risk matrix version (ADR-006). Versions themselves are immutable.
     active_matrix_version_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("matrix_versions.id", ondelete="SET NULL", use_alter=True)
@@ -617,4 +621,139 @@ class EvidenceVerification(Base):
             ["evidence_versions.workspace_id", "evidence_versions.id"],
             ondelete="CASCADE",
         ),
+    )
+
+
+# --- Assessments, test records and derived effectiveness (M5, ADR-005) ---------------------
+
+
+class AssessmentStatus(StrEnum):
+    PLANNED = "planned"
+    IN_PROGRESS = "in_progress"
+    CONCLUDED = "concluded"
+
+
+class Conclusion(StrEnum):
+    NOT_TESTED = "not_tested"
+    INEFFECTIVE = "ineffective"
+    PARTIALLY_EFFECTIVE = "partially_effective"
+    EFFECTIVE = "effective"
+
+
+class TestKind(StrEnum):
+    DESIGN = "design"
+    OPERATING = "operating"
+
+
+class TestResult(StrEnum):
+    PASS = "pass"  # noqa: S105 - an enum value, not a password
+    PASS_WITH_EXCEPTIONS = "pass_with_exceptions"  # noqa: S105
+    FAIL = "fail"
+    NOT_PERFORMED = "not_performed"
+
+
+class Assessment(Base):
+    """One control, one period. Conclusions are recorded once; a concluded assessment is
+    immutable (trigger). There is no effectiveness column anywhere: a control's current
+    effectiveness is derived at read time from its concluded assessments (ADR-005)."""
+
+    __tablename__ = "assessments"
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    workspace_id: Mapped[uuid.UUID] = mapped_column(nullable=False, index=True)
+    ref: Mapped[str] = mapped_column(String(12), nullable=False)
+    control_id: Mapped[uuid.UUID] = mapped_column(nullable=False, index=True)
+    period_start: Mapped[date] = mapped_column(Date, nullable=False)
+    period_end: Mapped[date] = mapped_column(Date, nullable=False)
+    assessor_user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), nullable=False)
+    status: Mapped[str] = mapped_column(String(12), nullable=False)
+    design_conclusion: Mapped[str] = mapped_column(String(20), nullable=False)
+    design_rationale: Mapped[str | None] = mapped_column(Text)
+    operating_conclusion: Mapped[str] = mapped_column(String(20), nullable=False)
+    operating_rationale: Mapped[str | None] = mapped_column(Text)
+    concluded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    concluded_by: Mapped[uuid.UUID | None] = mapped_column()
+    valid_until: Mapped[date | None] = mapped_column(Date)
+    created_by: Mapped[uuid.UUID | None] = mapped_column()
+    created_at: Mapped[datetime] = _created_at()
+    updated_at: Mapped[datetime] = _created_at()
+
+    assessor: Mapped[User] = relationship(lazy="joined")
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["workspace_id", "control_id"],
+            ["controls.workspace_id", "controls.id"],
+            ondelete="CASCADE",
+        ),
+        UniqueConstraint("workspace_id", "id", name="uq_assessments_workspace_id_id"),
+        UniqueConstraint("workspace_id", "ref", name="uq_assessments_ref"),
+    )
+
+
+class TestRecord(Base):
+    """Append-only (trigger + runtime grants), and only while its assessment is open."""
+
+    __tablename__ = "test_records"
+    __test__ = False  # not a pytest class
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    workspace_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
+    assessment_id: Mapped[uuid.UUID] = mapped_column(nullable=False, index=True)
+    ref: Mapped[str] = mapped_column(String(12), nullable=False)
+    kind: Mapped[str] = mapped_column(String(10), nullable=False)
+    procedure: Mapped[str] = mapped_column(Text, nullable=False)
+    population_description: Mapped[str] = mapped_column(Text, nullable=False)
+    population_size: Mapped[int | None] = mapped_column(Integer)
+    sample_size: Mapped[int] = mapped_column(Integer, nullable=False)
+    sampling_method: Mapped[str] = mapped_column(Text, nullable=False)
+    expected_result: Mapped[str] = mapped_column(Text, nullable=False)
+    observed_result: Mapped[str] = mapped_column(Text, nullable=False)
+    exceptions_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    exceptions_detail: Mapped[str] = mapped_column(Text, nullable=False)
+    exception_rationale: Mapped[str] = mapped_column(Text, nullable=False)
+    result: Mapped[str] = mapped_column(String(24), nullable=False)
+    performed_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), nullable=False)
+    performed_at: Mapped[date] = mapped_column(Date, nullable=False)
+    created_at: Mapped[datetime] = _created_at()
+
+    performer: Mapped[User] = relationship(lazy="joined")
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["workspace_id", "assessment_id"],
+            ["assessments.workspace_id", "assessments.id"],
+            ondelete="CASCADE",
+        ),
+        UniqueConstraint("workspace_id", "id", name="uq_test_records_workspace_id_id"),
+        UniqueConstraint("workspace_id", "ref", name="uq_test_records_ref"),
+    )
+
+
+class TestEvidence(Base):
+    """Binds a test record to an immutable evidence version and the hash it had when bound.
+    A bound version cannot be deleted (guard trigger + deletion blocking reason)."""
+
+    __tablename__ = "test_evidence"
+    __test__ = False
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    workspace_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
+    test_record_id: Mapped[uuid.UUID] = mapped_column(nullable=False, index=True)
+    evidence_version_id: Mapped[uuid.UUID] = mapped_column(nullable=False, index=True)
+    sha256_at_binding: Mapped[str | None] = mapped_column(String(64))
+    bound_at: Mapped[datetime] = _created_at()
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["workspace_id", "test_record_id"],
+            ["test_records.workspace_id", "test_records.id"],
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["workspace_id", "evidence_version_id"],
+            ["evidence_versions.workspace_id", "evidence_versions.id"],
+            ondelete="CASCADE",  # refused by trigger unless the test or workspace is going
+        ),
+        UniqueConstraint("test_record_id", "evidence_version_id", name="uq_test_evidence_pair"),
     )

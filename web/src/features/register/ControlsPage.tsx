@@ -2,6 +2,7 @@ import { useId, useState, type FormEvent } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { api, type Control, type ControlDetail, type Page, type Workspace } from "../../api/client";
 import { useResource } from "../../api/useResource";
+import { EffectivenessBadge } from "../assessments/badges";
 import { Button } from "../../components/Button";
 import { EmptyState, ErrorState, LoadingRows } from "../../components/States";
 import { TextField } from "../../components/TextField";
@@ -58,7 +59,8 @@ function ControlList({ workspace }: { workspace: Workspace }) {
           <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Controls</h1>
           <p className="mt-1 text-sm text-muted">
             The control library: internal control statements with owner, type, nature and frequency.
-            Effectiveness comes only from assessments (M5), never from this list.
+            Effectiveness is derived from each control's latest current assessment; it cannot be
+            edited here.
           </p>
         </div>
         {canEdit(workspace) && !creating && (
@@ -129,6 +131,9 @@ function ControlList({ workspace }: { workspace: Workspace }) {
                     Status
                   </th>
                   <th scope="col" className="px-3 py-2 font-medium">
+                    Effectiveness
+                  </th>
+                  <th scope="col" className="px-3 py-2 font-medium">
                     Owner
                   </th>
                 </tr>
@@ -145,6 +150,9 @@ function ControlList({ workspace }: { workspace: Workspace }) {
                       {label("frequency", c.frequency)}
                     </td>
                     <td className="px-3 py-2">{label("controlStatus", c.status)}</td>
+                    <td className="px-3 py-2">
+                      <EffectivenessBadge effectiveness={c.effectiveness} />
+                    </td>
                     <td className="px-3 py-2">
                       <OwnerName owner={c.owner} />
                     </td>

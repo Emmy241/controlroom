@@ -179,7 +179,7 @@ def test_viewers_cannot_rate(org: Org) -> None:
     assert resp.status_code == 403
 
 
-def test_reduction_without_controls_is_unsupported_and_with_controls_unknown(org: Org) -> None:
+def test_reduction_is_unsupported_without_controls_or_with_untested_ones(org: Org) -> None:
     risk = org.risk()
     rate(org, risk, "inherent", 5, 5)
     rate(org, risk, "residual", 1, 1)
@@ -188,8 +188,9 @@ def test_reduction_without_controls_is_unsupported_and_with_controls_unknown(org
     control = org.control()
     org.owner.post(f"{org.base}/risks/{risk['id']}/controls", json={"control_id": control["id"]})
     reduction = org.owner.get(f"{org.base}/risks/{risk['id']}").json()["ratings"]["reduction"]
-    # Control effectiveness arrives with assessments (M5): never assumed effective.
-    assert reduction["state"] == "unknown"
+    # A control that was never assessed is not tested, and never supports a reduction (M5).
+    assert reduction["state"] == "unsupported"
+    assert "no current tested effectiveness" in reduction["reason"]
 
 
 def test_archived_risks_cannot_be_rated(org: Org) -> None:

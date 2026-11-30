@@ -11,6 +11,7 @@ from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, HTTPException, Query, Response, status
 
+from app.domain import effectiveness as rules
 from app.domain.dependencies import DependencyError
 from app.models import (
     Asset,
@@ -25,6 +26,7 @@ from app.models import (
     User,
     Workspace,
 )
+from app.routers.assurance_views import assessment_briefs, effectiveness_out
 from app.routers.matrix import ratings_summary
 from app.schemas import (
     AssetBrief,
@@ -54,6 +56,7 @@ from app.schemas import (
     RiskUpdate,
 )
 from app.security.deps import DbDep, RecordsEditor, WorkspaceReader
+from app.services import assessments as assessment_svc
 from app.services import matrix as matrix_svc
 from app.services import register as svc
 
@@ -158,7 +161,9 @@ def _risk_out(r: Risk, members: set[uuid.UUID]) -> RiskOut:
     )
 
 
-def _control_out(c: Control, members: set[uuid.UUID]) -> ControlOut:
+def _control_out(
+    c: Control, members: set[uuid.UUID], effectiveness: rules.Effectiveness
+) -> ControlOut:
     return ControlOut(
         **_common(c, members),
         title=c.title,
@@ -168,6 +173,7 @@ def _control_out(c: Control, members: set[uuid.UUID]) -> ControlOut:
         nature=c.nature,
         frequency=c.frequency,
         status=ControlStatus(c.status),
+        effectiveness=effectiveness_out(effectiveness),
     )
 
 
@@ -301,6 +307,8 @@ def remove_dependency(
 def _risk_detail(db: DbDep, risk: Risk, workspace: Workspace) -> RiskDetailOut:
     members = svc.member_ids(db, risk.workspace_id)
     summary = ratings_summary(db, workspace, risk)
+    linked = svc.risk_controls(db, risk)
+    effective = assessment_svc.control_effectiveness(db, workspace, [c.id for c, _ in linked])
     out = _risk_out(risk, members)
     out.inherent_band = summary.inherent.band if summary.inherent else None
     out.residual_band = summary.residual.band if summary.residual else None
@@ -308,8 +316,12 @@ def _risk_detail(db: DbDep, risk: Risk, workspace: Workspace) -> RiskDetailOut:
         **out.model_dump(),
         assets=[_asset_brief(a) for a in svc.risk_assets(db, risk)],
         controls=[
-            LinkedControlOut(**_control_brief(c).model_dump(), note=note)
-            for c, note in svc.risk_controls(db, risk)
+            LinkedControlOut(
+                **_control_brief(c).model_dump(),
+                note=note,
+                effectiveness=effectiveness_out(effective[c.id]),
+            )
+            for c, note in linked
         ],
         ratings=summary,
     )
@@ -477,8 +489,11 @@ def unlink_control(
 
 def _control_detail(db: DbDep, control: Control) -> ControlDetailOut:
     members = svc.member_ids(db, control.workspace_id)
+    workspace = db.get(Workspace, control.workspace_id)
+    assert workspace is not None  # noqa: S101 - foreign key
+    effective = assessment_svc.control_effectiveness(db, workspace, [control.id])[control.id]
     return ControlDetailOut(
-        **_control_out(control, members).model_dump(),
+        **_control_out(control, members, effective).model_dump(),
         mappings=[
             MappingOut(
                 id=m.id,
@@ -488,6 +503,7 @@ def _control_detail(db: DbDep, control: Control) -> ControlDetailOut:
             for m in svc.mappings(db, control)
         ],
         risks=[_risk_brief(r) for r in svc.risks_for(db, control)],
+        assessments=assessment_briefs(db, workspace, assessment_svc.for_control(db, control)),
     )
 
 
@@ -518,7 +534,10 @@ def list_controls(
         offset=offset,
     )
     members = svc.member_ids(db, access.workspace.id)
-    return Page[ControlOut](items=[_control_out(c, members) for c in rows], total=total)
+    effective = assessment_svc.control_effectiveness(db, access.workspace, [c.id for c in rows])
+    return Page[ControlOut](
+        items=[_control_out(c, members, effective[c.id]) for c in rows], total=total
+    )
 
 
 @router.post("/controls", response_model=ControlDetailOut, status_code=status.HTTP_201_CREATED)

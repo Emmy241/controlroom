@@ -1,6 +1,6 @@
 # ADR-007: Destructive-action protocol — preview, bound token, typed confirmation, audit
 
-Status: Accepted (M1, first applied to member removal; applied to evidence deletion in M4; workspace deletion follows in M9). Date: 2026-11-29. Carried over from CloudScope, where it was proven on member, account and run removal. The routes are `delete-preview` and `DELETE`, the convention of the sibling projects; PLAN §1.8 sketched the same protocol as `delete-plan` / `delete`.
+Status: Accepted (M1, first applied to member removal; applied to evidence deletion in M4, with its first blocking reason in M5; workspace deletion follows in M9). Date: 2026-11-29. Carried over from CloudScope, where it was proven on member, account and run removal. The routes are `delete-preview` and `DELETE`, the convention of the sibling projects; PLAN §1.8 sketched the same protocol as `delete-plan` / `delete`.
 
 ## Context
 
@@ -18,7 +18,7 @@ The shared engineering standard requires a dry run, explicit confirmation and an
    * A wrong typed value returns `422`.
 3. **Audit.** The deletion and its audit row (`member.remove`, with the counts) commit in one transaction. Refusals remove nothing and write no removal row.
 4. **Evidence deletion (M4).** `POST …/evidence/{id}/delete-preview` returns the counts that would go: versions, stored files, bytes and verification records, plus `blocking_reasons`.
-   * A blocked deletion gets no token, and the confirm step refuses it with `409`. M5 adds the first blocking reason: a version bound to a test record.
+   * A blocked deletion gets no token, and the confirm step refuses it with `409`. The blocking reason (M5): a version bound to a test record. Evidence an assessment relied on cannot be deleted; upload a new version to supersede it. The database refuses it too (ADR-005).
    * The typed value is the evidence reference (`EVD-007`).
    * The rows and the `evidence.delete` audit row (counts only) commit together, and the stored files are removed afterwards. A crash in between can leave unreachable files, never rows that point at nothing.
    * Uploading a version after the preview changes the impact, so the old token is refused.

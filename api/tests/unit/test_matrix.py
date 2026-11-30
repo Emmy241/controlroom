@@ -129,6 +129,8 @@ def test_ordering_is_band_then_impact_then_likelihood_never_a_product() -> None:
         (3, 1, [], "unsupported"),  # a reduction with no control linked
         (3, 1, ["effective", "not_effective"], "unsupported"),
         (3, 1, ["effective", "unknown"], "unknown"),
+        (3, 1, ["effective", "not_tested"], "unsupported"),  # not tested never supports
+        (3, 1, ["not_tested", "unknown"], "unsupported"),
         (3, 1, ["unknown"], "unknown"),
         (3, 1, ["effective", "effective"], "supported"),
     ],

@@ -124,7 +124,9 @@ def sort_key(matrix: Matrix, likelihood: int, impact: int) -> tuple[int, int, in
 
 
 ReductionState = Literal["no_reduction", "supported", "unsupported", "unknown"]
-ControlState = Literal["effective", "not_effective", "unknown"]
+# From M5: a linked control's *current* derived effectiveness (ADR-005). "unknown" remains
+# for a state that cannot be judged; it never counts as effective.
+ControlState = Literal["effective", "not_effective", "not_tested", "unknown"]
 
 
 def reduction_support(
@@ -136,7 +138,8 @@ def reduction_support(
 
     Ranks are positions in the band order (0 = lowest), taken from the stored bands.
     * no reduction (or a rating missing): nothing to support;
-    * no linked controls, or any linked control known not to be effective: unsupported;
+    * no linked controls, or any linked control not effective or not currently tested:
+      unsupported (a not-tested control never supports a reduction);
     * any linked control whose effectiveness is unknown: unknown;
     * every linked control effective: supported.
     The rating itself is always allowed: it is a judgement. This only labels it.
@@ -149,6 +152,11 @@ def reduction_support(
         return "unsupported", "The residual band is lower, but no control is linked."
     if any(c == "not_effective" for c in controls):
         return "unsupported", "The residual band is lower, but a linked control is not effective."
+    if any(c == "not_tested" for c in controls):
+        return (
+            "unsupported",
+            "The residual band is lower, but a linked control has no current tested effectiveness.",
+        )
     if any(c == "unknown" for c in controls):
         return "unknown", "The residual band is lower; linked control effectiveness is unknown."
     return "supported", "The residual band is lower and every linked control is effective."

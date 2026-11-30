@@ -122,9 +122,7 @@ function Reduction({ state, reason }: { state: string; reason: string }) {
   if (state === "unknown") {
     return (
       <div className="mt-3">
-        <Alert tone="warning">
-          Reduction not yet supported by evidence: {reason} (control status unknown until assessed)
-        </Alert>
+        <Alert tone="warning">Reduction not yet supported by evidence: {reason}</Alert>
       </div>
     );
   }

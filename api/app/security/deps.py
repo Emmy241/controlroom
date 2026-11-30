@@ -161,3 +161,6 @@ GovernanceDecider = Annotated[
     WorkspaceAccess, Depends(require_workspace(Permission.GOVERNANCE_DECIDE))
 ]
 DataDeleter = Annotated[WorkspaceAccess, Depends(require_workspace(Permission.DATA_DELETE))]
+AssurancePerformer = Annotated[
+    WorkspaceAccess, Depends(require_workspace(Permission.ASSURANCE_PERFORM))
+]

@@ -9,6 +9,7 @@ from sqlalchemy import func, select
 from app.cli import seed_demo_cmd
 from app.evidence.store import LocalFsEvidenceStore
 from app.models import (
+    Assessment,
     Asset,
     AssetDependency,
     AuditEvent,
@@ -22,10 +23,12 @@ from app.models import (
     RiskAsset,
     RiskControl,
     RiskRating,
+    TestRecord,
     Workspace,
     WorkspaceMember,
     WorkspaceRole,
 )
+from app.seed.assessments import EXPECTED, TITLES
 from app.services import evidence as evidence_service
 from app.services import matrix as matrix_service
 from tests.integration.conftest import World
@@ -162,5 +165,48 @@ def test_seed_is_idempotent_and_builds_a_consistent_register(
             "application/pdf",
             "application/json",
         }
-        assert _count(db, EvidenceVerification, northwind.id) == 3
+        # 3 from the evidence seed, then the assessment seed re-verifies every bound file: once
+        # per binding (9) and once per concluded assessment (5).
+        assert _count(db, EvidenceVerification, northwind.id) == 17
         assert _count(db, Evidence, contoso.id) == 0
+
+
+def test_seeded_assessments_cover_every_state_and_the_api_agrees(
+    world: World, evidence_store: LocalFsEvidenceStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """PLAN M5 exit test: the API, UI and seed agree on effectiveness for every scenario. The
+    UI renders the API's label (web test `assessments.test.tsx` covers each one)."""
+    with world.database.session_factory() as db:
+        assert seed_demo_cmd(db, evidence_store) == 0
+        assert "Seeded Northwind assessments" in capsys.readouterr().out
+        northwind = db.scalar(select(Workspace).where(Workspace.slug == "northwind"))
+        assert northwind is not None
+        statuses = sorted(
+            db.scalars(select(Assessment.status).where(Assessment.workspace_id == northwind.id))
+        )
+        assert statuses == ["concluded"] * 5 + ["in_progress"]
+        assert _count(db, TestRecord, northwind.id) == 9
+    auditor = world.user("seedauditor")
+    world.add_member(northwind, auditor, WorkspaceRole.VIEWER)
+    viewer = world.login(auditor)
+    controls = viewer.get(f"/api/workspaces/{northwind.id}/controls").json()["items"]
+    shown = {
+        c["title"]: (
+            c["effectiveness"]["state"],
+            c["effectiveness"]["reason"],
+            c["effectiveness"]["label"],
+        )
+        for c in controls
+    }
+    assert shown == {TITLES[key]: expected for key, expected in EXPECTED.items()}
+    assert {state for state, _, _ in shown.values()} == {"effective", "ineffective", "not_tested"}
+    # The insider risk still claims a reduction without controls; the BOLA risk's reduction
+    # rests on an effective control and an untested one, so it stays unsupported.
+    risks = viewer.get(f"/api/workspaces/{northwind.id}/risks").json()["items"]
+    for risk in risks:
+        detail = viewer.get(f"/api/workspaces/{northwind.id}/risks/{risk['id']}").json()
+        for linked in detail["controls"]:
+            assert (
+                linked["effectiveness"]["label"]
+                == dict((TITLES[k], v[2]) for k, v in EXPECTED.items())[linked["title"]]
+            )

@@ -48,6 +48,7 @@ from app.schemas import (
     EvidenceDetailOut,
     EvidenceOut,
     EvidenceUpdate,
+    EvidenceUseOut,
     EvidenceVersionOut,
     MetadataOnlyVersionCreate,
     Page,
@@ -61,6 +62,7 @@ from app.security.deps import (
     WorkspaceAccess,
     WorkspaceReader,
 )
+from app.services import assessments as assessment_svc
 from app.services import evidence as svc
 from app.services.register import member_ids
 
@@ -186,6 +188,16 @@ def _detail(access: WorkspaceAccess, db: DbDep, evidence: Evidence) -> EvidenceD
         ],
         can_download_files=downloadable,
         timezone=access.workspace.timezone,
+        used_by=[
+            EvidenceUseOut(
+                assessment_id=u.assessment_id,
+                assessment_ref=u.assessment_ref,
+                assessment_status=u.assessment_status,
+                test_ref=u.test_ref,
+                version_no=u.version_no,
+            )
+            for u in assessment_svc.evidence_uses(db, evidence)
+        ],
     )
 
 

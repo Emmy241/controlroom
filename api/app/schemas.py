@@ -156,6 +156,11 @@ MAPPING_DISCLAIMER = (
     "of compliance."
 )
 
+EFFECTIVENESS_NOTE = (
+    "Effectiveness is derived from concluded assessments and their test records. It cannot be "
+    "set directly. Not tested, expired or integrity-failed results never count as effective."
+)
+
 
 class _Patch(StrictModel):
     """PATCH bodies: every field optional, but at least one must be present."""
@@ -289,6 +294,7 @@ class RiskOut(BaseModel):
 
 class LinkedControlOut(ControlBrief):
     note: str
+    effectiveness: EffectivenessOut
 
 
 class RiskDetailOut(RiskOut):
@@ -351,6 +357,7 @@ class ControlOut(BaseModel):
     archived_at: datetime | None
     created_at: datetime
     updated_at: datetime
+    effectiveness: EffectivenessOut  # derived (M5, ADR-005); never an input
 
 
 class FrameworkRefOut(BaseModel):
@@ -372,6 +379,8 @@ class ControlDetailOut(ControlOut):
     mappings: list[MappingOut]
     mapping_disclaimer: str = MAPPING_DISCLAIMER
     risks: list[RiskBrief]
+    assessments: list[AssessmentBrief]
+    effectiveness_note: str = EFFECTIVENESS_NOTE
 
 
 class MappingAdd(StrictModel):
@@ -554,6 +563,7 @@ class EvidenceDetailOut(EvidenceOut):
     can_download_files: bool
     integrity_note: str = INTEGRITY_NOTE
     timezone: str
+    used_by: list[EvidenceUseOut] = Field(default_factory=list)  # tests relying on it (M5)
 
 
 class DeletePreviewOut(BaseModel):
@@ -568,3 +578,166 @@ class DeletePreviewOut(BaseModel):
 class ConfirmedDeletion(StrictModel):
     confirm_token: str = Field(max_length=128)
     confirm: str = Field(max_length=254)
+
+
+# --- Assessments, tests and derived effectiveness (M5, ADR-005) -----------------------------
+
+ConclusionValue = Literal["not_tested", "ineffective", "partially_effective", "effective"]
+NotTestedReasonValue = Literal[
+    "never_assessed", "expired", "integrity_failed", "operating_not_tested", "concluded_not_tested"
+]
+TestResultValue = Literal["pass", "pass_with_exceptions", "fail", "not_performed"]
+Rationale = Annotated[str, StringConstraints(strip_whitespace=True, max_length=4000)]
+
+
+class EvidenceUseOut(BaseModel):
+    assessment_id: uuid.UUID
+    assessment_ref: str
+    assessment_status: Literal["planned", "in_progress", "concluded"]
+    test_ref: str
+    version_no: int
+
+
+class EffectivenessOut(BaseModel):
+    """Derived at read time, never stored (ADR-005)."""
+
+    state: ConclusionValue
+    reason: NotTestedReasonValue | None
+    label: str
+    design: ConclusionValue
+    operating: ConclusionValue
+    with_exceptions: bool
+    assessment_ref: str | None
+    valid_until: date | None
+
+
+class AssessmentCreate(StrictModel):
+    control_id: uuid.UUID
+    period_start: date
+    period_end: date
+    assessor_user_id: uuid.UUID
+
+    @model_validator(mode="after")
+    def _period(self) -> AssessmentCreate:
+        if self.period_end < self.period_start:
+            raise ValueError("period_end cannot be before period_start")
+        return self
+
+
+class AssessmentTestCreate(StrictModel):
+    """A test record. `performed_by` is always the caller; it cannot be sent."""
+
+    kind: Literal["design", "operating"]
+    procedure: LongText
+    population_description: LongText
+    population_size: int | None = Field(default=None, ge=1, le=PG_INT_MAX)
+    sample_size: int = Field(ge=0, le=PG_INT_MAX)
+    sampling_method: LongText
+    expected_result: LongText
+    observed_result: LongText
+    exceptions_count: int = Field(default=0, ge=0, le=PG_INT_MAX)
+    exceptions_detail: OptionalText = ""
+    exception_rationale: OptionalText = ""
+    result: TestResultValue
+    performed_at: date
+    evidence_version_ids: list[uuid.UUID] = Field(default_factory=list, max_length=20)
+
+    @model_validator(mode="after")
+    def _consistent(self) -> AssessmentTestCreate:
+        if self.population_size is not None and self.sample_size > self.population_size:
+            raise ValueError("sample_size cannot exceed population_size")
+        if self.result != "not_performed" and self.sample_size < 1:
+            raise ValueError("a performed test needs a sample_size of at least 1")
+        if self.result == "pass" and self.exceptions_count != 0:
+            raise ValueError("a pass has no exceptions; use pass_with_exceptions")
+        if self.result == "pass_with_exceptions" and (
+            self.exceptions_count < 1 or not self.exceptions_detail
+        ):
+            raise ValueError("pass_with_exceptions needs exceptions_count >= 1 and the details")
+        if len(set(self.evidence_version_ids)) != len(self.evidence_version_ids):
+            raise ValueError("evidence_version_ids must be unique")
+        return self
+
+
+class ConclusionCreate(StrictModel):
+    """The proposed conclusions. The server refuses any the tests do not support."""
+
+    design_conclusion: ConclusionValue
+    design_rationale: Rationale | None = None
+    operating_conclusion: ConclusionValue
+    operating_rationale: Rationale | None = None
+
+
+class BoundEvidenceOut(BaseModel):
+    evidence_id: uuid.UUID
+    evidence_ref: str
+    evidence_title: str
+    version_id: uuid.UUID
+    version_no: int
+    has_file: bool
+    sha256_at_binding: str | None
+    freshness: FreshnessState  # today
+    expired_at_performance: bool
+    integrity: IntegrityState
+
+
+class AssessmentTestOut(BaseModel):
+    id: uuid.UUID
+    ref: str
+    kind: Literal["design", "operating"]
+    procedure: str
+    population_description: str
+    population_size: int | None
+    sample_size: int
+    sampling_method: str
+    expected_result: str
+    observed_result: str
+    exceptions_count: int
+    exceptions_detail: str
+    exception_rationale: str
+    result: TestResultValue
+    performed_by: OwnerOut
+    performed_at: date
+    created_at: datetime
+    evidence: list[BoundEvidenceOut]
+
+
+class AssessmentBrief(BaseModel):
+    id: uuid.UUID
+    ref: str
+    period_start: date
+    period_end: date
+    status: Literal["planned", "in_progress", "concluded"]
+    design_conclusion: ConclusionValue
+    operating_conclusion: ConclusionValue
+    with_exceptions: bool
+    valid_until: date | None
+    expired: bool
+    integrity: Literal["ok", "integrity_failed"]
+
+
+class AssessmentOut(AssessmentBrief):
+    control: ControlBrief
+    assessor: OwnerOut
+    concluded_at: datetime | None
+    concluded_by: uuid.UUID | None
+    test_count: int
+    created_at: datetime
+    updated_at: datetime
+
+
+class ViolationOut(BaseModel):
+    kind: Literal["design", "operating"]
+    code: str
+    message: str
+
+
+class AssessmentDetailOut(AssessmentOut):
+    design_rationale: str | None
+    operating_rationale: str | None
+    control_owner: OwnerOut
+    tests: list[AssessmentTestOut]
+    # While open: which conclusions the recorded tests support, and why not otherwise.
+    eligibility: dict[str, dict[str, list[str]]] | None
+    caller_is_control_owner: bool
+    effectiveness_note: str = EFFECTIVENESS_NOTE

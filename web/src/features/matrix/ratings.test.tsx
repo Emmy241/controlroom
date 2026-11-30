@@ -100,6 +100,7 @@ const RISK = {
   acceptances: [],
   remediation: [],
   acceptance_max_days: 365,
+  findings: [],
   assets: [],
   controls: [],
   ratings: {

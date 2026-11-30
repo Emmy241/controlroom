@@ -30,6 +30,7 @@ from app.models import User, Workspace, WorkspaceRole
 from app.security.passwords import PasswordPolicyError
 from app.seed.assessments import seed_assessments
 from app.seed.evidence import seed_evidence
+from app.seed.findings import seed_findings
 from app.seed.register import seed_register
 from app.seed.remediation import seed_remediation
 from app.services import auth as auth_service
@@ -170,6 +171,10 @@ def seed_demo_cmd(db: DbSession, store: EvidenceStore) -> int:
         approver=created["alice@demo.controlroom.local"],
     ):
         print("Seeded Northwind remediation and risk acceptances (open, overdue, expired).")
+    if northwind is not None and seed_findings(
+        db, northwind, store, actor=created["sam@demo.controlroom.local"]
+    ):
+        print("Imported the bundled APIShield report into Northwind (synthetic findings).")
     print("Only Erin belongs to both workspaces, with a different role in each.")
     return 0
 

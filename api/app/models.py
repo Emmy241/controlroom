@@ -787,6 +787,7 @@ class RemediationAction(Base):
     description: Mapped[str] = mapped_column(Text, nullable=False, default="")
     risk_id: Mapped[uuid.UUID | None] = mapped_column(index=True)
     control_id: Mapped[uuid.UUID | None] = mapped_column(index=True)
+    external_finding_id: Mapped[uuid.UUID | None] = mapped_column(index=True)  # M8
     owner_user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), nullable=False)
     due_date: Mapped[date] = mapped_column(Date, nullable=False)
     status: Mapped[str] = mapped_column(String(24), nullable=False)
@@ -878,4 +879,89 @@ class RiskAcceptance(Base):
             ["workspace_id", "risk_id"], ["risks.workspace_id", "risks.id"], ondelete="CASCADE"
         ),
         UniqueConstraint("workspace_id", "ref", name="uq_risk_acceptances_ref"),
+    )
+
+
+# --- Imported findings (M8, ADR-008) ---------------------------------------------------------
+
+
+class FindingStatus(StrEnum):
+    """What the source tool last said. Set only by imports; never a business judgement."""
+
+    OPEN = "open"
+    RESOLVED = "resolved"  # re-tested by the tool and now passing
+    NOT_RETESTED = "not_retested"
+
+
+class FindingImport(Base):
+    """Append-only record of one committed import: the file's hash, size and counts only."""
+
+    __tablename__ = "finding_imports"
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    ref: Mapped[str] = mapped_column(String(12), nullable=False)
+    source_tool: Mapped[str] = mapped_column(String(32), nullable=False)
+    source_format: Mapped[str] = mapped_column(String(32), nullable=False)
+    format_version: Mapped[str] = mapped_column(String(16), nullable=False)
+    source_run_id: Mapped[str] = mapped_column(String(200), nullable=False)
+    source_generated_at: Mapped[str] = mapped_column(String(40), nullable=False)
+    source_is_demo: Mapped[bool] = mapped_column(nullable=False)
+    file_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    file_size: Mapped[int] = mapped_column(Integer, nullable=False)
+    counts: Mapped[dict[str, int]] = mapped_column(JSON, nullable=False)
+    warnings: Mapped[int] = mapped_column(Integer, nullable=False)
+    evidence_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("evidence.id", ondelete="SET NULL")
+    )
+    imported_by: Mapped[uuid.UUID | None] = mapped_column()
+    imported_at: Mapped[datetime] = _created_at()
+
+    __table_args__ = (UniqueConstraint("workspace_id", "ref", name="uq_finding_imports_ref"),)
+
+
+class ExternalFinding(Base):
+    """A tool's finding, matched on (workspace, tool, key). Imports update what the tool said;
+    people link it to an asset and a risk. Its severity is the tool's, never a risk rating."""
+
+    __tablename__ = "external_findings"
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    ref: Mapped[str] = mapped_column(String(12), nullable=False)
+    source_tool: Mapped[str] = mapped_column(String(32), nullable=False)
+    source_key: Mapped[str] = mapped_column(String(200), nullable=False)
+    rule_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    rule_version: Mapped[str] = mapped_column(String(16), nullable=False)
+    title: Mapped[str] = mapped_column(String(300), nullable=False)
+    severity: Mapped[str] = mapped_column(String(8), nullable=False)
+    confidence: Mapped[str] = mapped_column(String(8), nullable=False)
+    status_in_source: Mapped[str] = mapped_column(String(16), nullable=False)
+    asset_type: Mapped[str] = mapped_column(String(16), nullable=False)
+    asset_identifier: Mapped[str] = mapped_column(String(200), nullable=False)
+    asset_display: Mapped[str] = mapped_column(String(300), nullable=False, default="")
+    observed: Mapped[str] = mapped_column(Text, nullable=False)
+    inference: Mapped[str] = mapped_column(Text, nullable=False)
+    impact: Mapped[str] = mapped_column(Text, nullable=False)
+    remediation_hint: Mapped[str] = mapped_column(Text, nullable=False)
+    verification: Mapped[str] = mapped_column(Text, nullable=False)
+    framework_hints: Mapped[list[str]] = mapped_column(JSON, nullable=False)
+    asset_id: Mapped[uuid.UUID | None] = mapped_column()
+    risk_id: Mapped[uuid.UUID | None] = mapped_column(index=True)
+    first_import_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
+    last_import_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
+    first_seen_at: Mapped[datetime] = _created_at()
+    last_seen_at: Mapped[datetime] = _created_at()
+    status_changed_at: Mapped[datetime] = _created_at()
+
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "id", name="uq_external_findings_workspace_id_id"),
+        UniqueConstraint("workspace_id", "ref", name="uq_external_findings_ref"),
+        UniqueConstraint(
+            "workspace_id", "source_tool", "source_key", name="uq_external_findings_source_key"
+        ),
     )

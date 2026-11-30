@@ -13,6 +13,7 @@ import {
 } from "../../api/client";
 import { useResource } from "../../api/useResource";
 import { EffectivenessBadge } from "../assessments/badges";
+import { FindingsSection } from "../findings/FindingsSection";
 import { RiskRatings } from "../matrix/RiskRatings";
 import { RemediationList, RiskAcceptances } from "../remediation/RiskGovernance";
 import { Button } from "../../components/Button";
@@ -141,6 +142,7 @@ function RiskDetailView({ workspace, id }: { workspace: Workspace; id: string })
         editable={editable && !r.archived_at}
         onChange={refresh}
       />
+      <FindingsSection findings={r.findings} />
       <RiskAcceptances workspace={workspace} risk={r} onChange={refresh} />
       <RemediationList
         items={r.remediation}

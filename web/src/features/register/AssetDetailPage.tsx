@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router";
+import { FindingsSection } from "../findings/FindingsSection";
 import { api, type Asset, type AssetDetail, type Page, type Workspace } from "../../api/client";
 import { useResource } from "../../api/useResource";
 import { Button } from "../../components/Button";
@@ -98,6 +99,7 @@ function AssetDetailView({ workspace, id }: { workspace: Workspace; id: string }
         </dl>
       )}
       <Dependencies workspace={workspace} asset={a} editable={editable} onChange={reload} />
+      <FindingsSection findings={a.findings} />
       <Section id="asset-risks" title={`Risks (${a.risks.length})`}>
         {a.risks.length === 0 ? (
           <p className="text-sm text-muted">No risk is linked to this asset yet.</p>

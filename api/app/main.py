@@ -20,6 +20,7 @@ from app.routers import (
     assessments,
     auth,
     evidence,
+    findings,
     health,
     matrix,
     register,
@@ -80,5 +81,6 @@ def create_app(
     app.include_router(remediation.router, prefix=API_PREFIX)
     app.include_router(acceptances.router, prefix=API_PREFIX)
     app.include_router(reports.router, prefix=API_PREFIX)
+    app.include_router(findings.router, prefix=API_PREFIX)
     app.add_middleware(RequestContextMiddleware)
     return app

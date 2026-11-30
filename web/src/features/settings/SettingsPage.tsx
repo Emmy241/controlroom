@@ -1,4 +1,5 @@
 import { useId, useState, type FormEvent } from "react";
+import { Link } from "react-router";
 import {
   api,
   ApiError,
@@ -34,7 +35,11 @@ export function SettingsPage() {
         {current.is_demo && <DemoBadge />}
       </div>
       <p className="mt-1 text-sm text-muted">
-        Workspace details, members, the risk matrix and the audit trail.
+        Workspace details, members, the risk matrix and the audit trail.{" "}
+        <Link to="/settings/imports" className="underline">
+          Imports and findings
+        </Link>{" "}
+        brings in results from APIShield, AgentGuard and CloudScope.
       </p>
       <WorkspaceDetails workspace={current} />
       <MembersSection key={`m-${current.id}`} workspace={current} />

@@ -31,6 +31,7 @@ from app.models import (
     Control,
     Evidence,
     EvidenceVersion,
+    ExternalFinding,
     RemediationAction,
     Risk,
     RiskControl,
@@ -115,6 +116,7 @@ class Snapshot:
     evidence: list[Evidence]
     current_versions: dict[uuid.UUID, EvidenceVersion]
     integrity: dict[uuid.UUID, str]
+    findings: list[ExternalFinding] = field(default_factory=list)  # M8
     counts: dict[str, Any] = field(default_factory=dict)
 
     def freshness(self, e: Evidence) -> str:
@@ -197,6 +199,13 @@ def build(db: DbSession, workspace: Workspace, now: datetime | None = None) -> S
         evidence=evidence,
         current_versions=current,
         integrity=integrity,
+        findings=list(
+            db.scalars(
+                select(ExternalFinding)
+                .where(ExternalFinding.workspace_id == workspace.id)
+                .order_by(ExternalFinding.ref)
+            )
+        ),
     )
     snap.counts = _counts(snap)
     return snap
@@ -230,6 +239,14 @@ def _counts(s: Snapshot) -> dict[str, Any]:
         "evidence_freshness": {k: freshness.get(k, 0) for k in ("current", "due_soon", "expired")},
         "evidence_integrity_failed": sum(
             1 for v in s.integrity.values() if v == "integrity_failed"
+        ),
+        "findings": len(s.findings),
+        "findings_by_status": {
+            k: sum(1 for f in s.findings if f.status_in_source == k)
+            for k in ("open", "resolved", "not_retested")
+        },
+        "findings_open_unlinked": sum(
+            1 for f in s.findings if f.status_in_source == "open" and f.risk_id is None
         ),
     }
 

@@ -1,0 +1,389 @@
+{
+  "report_version": "1.0",
+  "generator": "APIShield 0.6",
+  "generated_at": "2026-11-30T09:47:30.996309+00:00",
+  "project": {
+    "id": "39178d96-98e8-41cb-8a1a-ea9fadb6ab5b",
+    "name": "Demo: Target Lab assessment",
+    "is_demo": true
+  },
+  "run": {
+    "id": "4b6219f5-64ef-433a-8bb8-35039cad9226",
+    "status": "completed",
+    "profile": "baseline",
+    "profile_description": "Read-only: GET requests only.",
+    "target_base_url": "http://target-lab:8000/vuln",
+    "confirmed_host": "target-lab",
+    "environment": {
+      "label": "Target lab (vulnerable)",
+      "authorisation_statement": "owner@demo.apishield.local confirmed on 2026-11-30 09:47 UTC that they are authorised to send security test traffic to target-lab."
+    },
+    "definition": {
+      "title": "APIShield Target Lab",
+      "version": "1.0.0",
+      "sha256": "850f4f61b12acd62ee9502edf24ceb7d4efab135466ab2527f39102b0e33ef0d"
+    },
+    "requested_by": "owner@demo.apishield.local",
+    "created_at": "2026-11-30T09:47:28.916353+00:00",
+    "started_at": "2026-11-30T09:47:29.632325+00:00",
+    "finished_at": "2026-11-30T09:47:29.760158+00:00",
+    "request_budget": 400,
+    "requests_used": 15,
+    "stopped_reason": null,
+    "failure_reason": null
+  },
+  "summary": {
+    "findings_total": 3,
+    "findings_by_severity": {
+      "critical": 0,
+      "high": 3,
+      "medium": 0,
+      "low": 0,
+      "info": 0
+    },
+    "tests_total": 13,
+    "tests_by_outcome": {
+      "finding": 3,
+      "passed": 6,
+      "inconclusive": 0,
+      "skipped": 4,
+      "error": 0
+    }
+  },
+  "coverage": {
+    "endpoints_in_definition": 8,
+    "identities": [
+      {
+        "label": "Alice",
+        "role": "user"
+      },
+      {
+        "label": "Bob",
+        "role": "user"
+      },
+      {
+        "label": "Carol",
+        "role": "admin"
+      }
+    ],
+    "checks": [
+      {
+        "check_id": "APS-AUTH-001",
+        "name": "Unauthenticated access to protected endpoints",
+        "version": "1.0",
+        "planned": 6,
+        "finding": 0,
+        "passed": 3,
+        "inconclusive": 0,
+        "skipped": 3,
+        "error": 0
+      },
+      {
+        "check_id": "APS-BOLA-001",
+        "name": "Object-level authorization (BOLA / IDOR)",
+        "version": "1.0",
+        "planned": 1,
+        "finding": 1,
+        "passed": 0,
+        "inconclusive": 0,
+        "skipped": 0,
+        "error": 0
+      },
+      {
+        "check_id": "APS-ROLE-001",
+        "name": "Role boundary on privileged operations",
+        "version": "1.0",
+        "planned": 1,
+        "finding": 1,
+        "passed": 0,
+        "inconclusive": 0,
+        "skipped": 0,
+        "error": 0
+      },
+      {
+        "check_id": "APS-DATA-001",
+        "name": "Sensitive data in responses",
+        "version": "1.0",
+        "planned": 5,
+        "finding": 1,
+        "passed": 3,
+        "inconclusive": 0,
+        "skipped": 1,
+        "error": 0
+      }
+    ],
+    "checks_not_in_profile": [
+      {
+        "check_id": "APS-MASS-001",
+        "name": "Mass assignment of privileged attributes",
+        "reason": "not part of the baseline profile"
+      },
+      {
+        "check_id": "APS-RATE-001",
+        "name": "Login rate limiting (observation)",
+        "reason": "not part of the baseline profile"
+      }
+    ]
+  },
+  "findings": [
+    {
+      "id": "042a4e2d-6776-4e52-9f23-4fc6d10399fd",
+      "check_id": "APS-ROLE-001",
+      "check_version": "1.0",
+      "severity": "high",
+      "confidence": "high",
+      "title": "Role boundary not enforced on GET /admin/users",
+      "method": "GET",
+      "path": "/admin/users",
+      "summary": "An identity with role 'user' could call an administrative operation that identity role 'admin' can call.",
+      "observed": "'Carol' (admin) received HTTP 200; 'Alice' (user) received HTTP 200 with an identical response.",
+      "inference": "The operation is treated as administrative because its path or tags mark it as such (heuristic). Function-level authorization appears to check only that the caller is authenticated, not their role.",
+      "impact": "Broken function-level authorization (OWASP API5:2023): regular users can perform administrative reads, typically exposing data about every user.",
+      "remediation": "Enforce role checks server-side for every privileged route (deny by default), ideally via a shared dependency or policy rather than per-handler code, and add a regression test that a regular user receives 403.",
+      "verification": "Re-run APS-ROLE-001: the regular identity must receive 403 (or 401/404) while the privileged identity still succeeds.",
+      "reproduction": [
+        "Obtain bearer [REDACTED] for 'Carol' and 'Alice' via POST /auth/login.",
+        "As 'Carol': GET /admin/users - expect 200.",
+        "As 'Alice': GET /admin/users - observed HTTP 200; expected 403."
+      ],
+      "evidence": [
+        {
+          "label": "Carol (admin) calls it",
+          "request": {
+            "method": "GET",
+            "url": "http://target-lab:8000/vuln/admin/users",
+            "authorization": "Bearer [REDACTED] (Carol)"
+          },
+          "response": {
+            "status": 200,
+            "content_type": "application/json",
+            "body_excerpt": "[\n  {\n    \"id\": \"u-alice\",\n    \"username\": \"alice\",\n    \"display_name\": \"Alice (synthetic)\",\n    \"email\": \"alice@lab.invalid\",\n    \"role\": \"user\"\n  },\n  {\n    \"id\": \"u-bob\",\n    \"username\": \"bob\",\n    \"display_name\": \"Bob (synthetic)\",\n    \"email\": \"bob@lab.invalid\",\n    \"role\": \"user\"\n  },\n  {\n    \"id\": \"u-carol\",\n    \"username\": \"carol\",\n    \"display_name\": \"Carol (synthetic)\",\n    \"email\": \"carol@lab.invalid\",\n    \"role\": \"admin\"\n  }\n]",
+            "truncated": false
+          }
+        },
+        {
+          "label": "Alice (user) calls it",
+          "request": {
+            "method": "GET",
+            "url": "http://target-lab:8000/vuln/admin/users",
+            "authorization": "Bearer [REDACTED] (Alice)"
+          },
+          "response": {
+            "status": 200,
+            "content_type": "application/json",
+            "body_excerpt": "[\n  {\n    \"id\": \"u-alice\",\n    \"username\": \"alice\",\n    \"display_name\": \"Alice (synthetic)\",\n    \"email\": \"alice@lab.invalid\",\n    \"role\": \"user\"\n  },\n  {\n    \"id\": \"u-bob\",\n    \"username\": \"bob\",\n    \"display_name\": \"Bob (synthetic)\",\n    \"email\": \"bob@lab.invalid\",\n    \"role\": \"user\"\n  },\n  {\n    \"id\": \"u-carol\",\n    \"username\": \"carol\",\n    \"display_name\": \"Carol (synthetic)\",\n    \"email\": \"carol@lab.invalid\",\n    \"role\": \"admin\"\n  }\n]",
+            "truncated": false
+          }
+        }
+      ],
+      "fingerprint": "bc829eca037cf853edebfcbea542976cfb09a43506dd3b4c83317b89605d7a80"
+    },
+    {
+      "id": "785bd8ca-894e-4477-bc59-5edc4c4d74b6",
+      "check_id": "APS-BOLA-001",
+      "check_version": "1.0",
+      "severity": "high",
+      "confidence": "high",
+      "title": "Object-level authorization bypass (BOLA) on GET /orders/{order_id}",
+      "method": "GET",
+      "path": "/orders/{order_id}",
+      "summary": "Identity 'Bob' could read an object that belongs to identity 'Alice' by requesting its ID directly.",
+      "observed": "'Alice' listed /orders and received object ID o-alice-1; 'Alice' then read GET /orders/o-alice-1 (HTTP 200). 'Bob' (same role, 'user') requested the same URL and received HTTP 200 with a response identical to the owner's.",
+      "inference": "The endpoint authenticates the caller but does not check that the caller owns (or is permitted to access) the requested object. Any authenticated user who knows or guesses an ID can read other users' objects.",
+      "impact": "Cross-user data exposure (OWASP API1:2023). With enumerable IDs this scales to every object of this type, and similar patterns may exist on update and delete operations.",
+      "remediation": "Enforce ownership or tenant scoping server-side on every object access: load the object with the caller's identity as part of the query (e.g. WHERE id = :id AND owner_id = :caller). Return 404 for objects the caller may not access so existence is not revealed, and add a regression test with two users.",
+      "verification": "Re-run APS-BOLA-001 against this environment: the cross-user request must return 403 or 404 while the owner's request still returns 200.",
+      "reproduction": [
+        "Obtain bearer [REDACTED] for 'Alice' and 'Bob' via POST /auth/login.",
+        "As 'Alice': GET /orders and note an object ID (here o-alice-1).",
+        "As 'Alice': GET /orders/o-alice-1 - expect 200 (owner access).",
+        "As 'Bob': GET /orders/o-alice-1 - observed HTTP 200; expected 403 or 404."
+      ],
+      "evidence": [
+        {
+          "label": "Alice lists own objects",
+          "request": {
+            "method": "GET",
+            "url": "http://target-lab:8000/vuln/orders",
+            "authorization": "Bearer [REDACTED] (Alice)"
+          },
+          "response": {
+            "status": 200,
+            "content_type": "application/json",
+            "body_excerpt": "[\n  {\n    \"id\": \"o-alice-1\",\n    \"owner\": \"alice\",\n    \"item\": \"Widget\",\n    \"quantity\": 2\n  },\n  {\n    \"id\": \"o-alice-2\",\n    \"owner\": \"alice\",\n    \"item\": \"Gadget\",\n    \"quantity\": 1\n  }\n]",
+            "truncated": false
+          }
+        },
+        {
+          "label": "Alice reads own object",
+          "request": {
+            "method": "GET",
+            "url": "http://target-lab:8000/vuln/orders/o-alice-1",
+            "authorization": "Bearer [REDACTED] (Alice)"
+          },
+          "response": {
+            "status": 200,
+            "content_type": "application/json",
+            "body_excerpt": "{\n  \"id\": \"o-alice-1\",\n  \"owner\": \"alice\",\n  \"item\": \"Widget\",\n  \"quantity\": 2\n}",
+            "truncated": false
+          }
+        },
+        {
+          "label": "Bob reads Alice's object",
+          "request": {
+            "method": "GET",
+            "url": "http://target-lab:8000/vuln/orders/o-alice-1",
+            "authorization": "Bearer [REDACTED] (Bob)"
+          },
+          "response": {
+            "status": 200,
+            "content_type": "application/json",
+            "body_excerpt": "{\n  \"id\": \"o-alice-1\",\n  \"owner\": \"alice\",\n  \"item\": \"Widget\",\n  \"quantity\": 2\n}",
+            "truncated": false
+          }
+        }
+      ],
+      "fingerprint": "0a6ec5173562c924e68db68c407aa74a7d7ec2701d6bbf4ce536df580494dbcd"
+    },
+    {
+      "id": "50f8080f-51b3-47e2-8b48-6beebbe9235a",
+      "check_id": "APS-DATA-001",
+      "check_version": "1.0",
+      "severity": "high",
+      "confidence": "high",
+      "title": "Sensitive data (password hash) exposed by GET /users/me",
+      "method": "GET",
+      "path": "/users/me",
+      "summary": "The response to GET /users/me contains data that should not be returned to API clients: password hash.",
+      "observed": "HTTP 200 response contained field(s) password_hash whose values match known formats (e.g. bcrypt/argon2 hash, JWT, key). Values are redacted in the stored evidence.",
+      "inference": "The endpoint serialises internal attributes directly (excessive data exposure) rather than returning an explicit response model.",
+      "impact": "Broken object property level authorization (OWASP API3:2023). Exposed password hashes enable offline cracking; secrets and tokens enable account or service takeover; personal data creates privacy and regulatory exposure.",
+      "remediation": "Return explicit response schemas that list allowed fields (allow-list), never internal models; remove credential material from all API responses; add a contract test asserting these fields are absent.",
+      "verification": "Re-run APS-DATA-001: the response must not contain the listed fields.",
+      "reproduction": [
+        "Obtain a bearer [REDACTED] for 'Alice' via POST /auth/login.",
+        "GET /users/me and inspect the fields password_hash."
+      ],
+      "evidence": [
+        {
+          "label": "read as Alice",
+          "request": {
+            "method": "GET",
+            "url": "http://target-lab:8000/vuln/users/me",
+            "authorization": "Bearer [REDACTED] (Alice)"
+          },
+          "response": {
+            "status": 200,
+            "content_type": "application/json",
+            "body_excerpt": "{\n  \"id\": \"u-alice\",\n  \"username\": \"alice\",\n  \"display_name\": \"Alice (synthetic)\",\n  \"email\": \"alice@lab.invalid\",\n  \"role\": \"user\",\n  \"password_hash\": \"[REDACTED]\"\n}",
+            "truncated": false
+          }
+        }
+      ],
+      "fingerprint": "8b6b6891603575be13d81bf0636861b422a6f126ad8415a24efcb8119dc129fe"
+    }
+  ],
+  "results": [
+    {
+      "check_id": "APS-AUTH-001",
+      "method": "GET",
+      "path": "/admin/users",
+      "outcome": "passed",
+      "reason": "rejected with HTTP 401"
+    },
+    {
+      "check_id": "APS-AUTH-001",
+      "method": "GET",
+      "path": "/orders",
+      "outcome": "passed",
+      "reason": "rejected with HTTP 401"
+    },
+    {
+      "check_id": "APS-AUTH-001",
+      "method": "POST",
+      "path": "/orders",
+      "outcome": "skipped",
+      "reason": "state-changing method not exercised by this check"
+    },
+    {
+      "check_id": "APS-AUTH-001",
+      "method": "GET",
+      "path": "/orders/{order_id}",
+      "outcome": "skipped",
+      "reason": "requires path parameter values (not inferred by this check)"
+    },
+    {
+      "check_id": "APS-AUTH-001",
+      "method": "GET",
+      "path": "/users/me",
+      "outcome": "passed",
+      "reason": "rejected with HTTP 401"
+    },
+    {
+      "check_id": "APS-AUTH-001",
+      "method": "PATCH",
+      "path": "/users/me",
+      "outcome": "skipped",
+      "reason": "state-changing method not exercised by this check"
+    },
+    {
+      "check_id": "APS-BOLA-001",
+      "method": "GET",
+      "path": "/orders/{order_id}",
+      "outcome": "finding",
+      "reason": "cross-user request returned HTTP 200"
+    },
+    {
+      "check_id": "APS-DATA-001",
+      "method": "GET",
+      "path": "/admin/users",
+      "outcome": "passed",
+      "reason": "no sensitive fields detected"
+    },
+    {
+      "check_id": "APS-DATA-001",
+      "method": "GET",
+      "path": "/health",
+      "outcome": "passed",
+      "reason": "no sensitive fields detected"
+    },
+    {
+      "check_id": "APS-DATA-001",
+      "method": "GET",
+      "path": "/orders",
+      "outcome": "passed",
+      "reason": "no sensitive fields detected"
+    },
+    {
+      "check_id": "APS-DATA-001",
+      "method": "GET",
+      "path": "/orders/{order_id}",
+      "outcome": "skipped",
+      "reason": "requires path, query or header parameter values"
+    },
+    {
+      "check_id": "APS-DATA-001",
+      "method": "GET",
+      "path": "/users/me",
+      "outcome": "finding",
+      "reason": "sensitive data: password hash"
+    },
+    {
+      "check_id": "APS-ROLE-001",
+      "method": "GET",
+      "path": "/admin/users",
+      "outcome": "finding",
+      "reason": "regular role received HTTP 200"
+    }
+  ],
+  "limitations": [
+    "This is an automated, bounded test of operations declared in the imported API definition, run against one authorised environment. It is not a penetration test.",
+    "The absence of findings is not proof of security: see coverage and skipped tests.",
+    "Results reflect the target at the time of the run and the identities used.",
+    "Only GET/HEAD requests are sent, except MASS-001 and RATE-001 in the extended profile.",
+    "ROLE-001 identifies administrative operations by path segment or tag (heuristic).",
+    "DATA-001 inspects JSON responses of parameter-free GET operations only.",
+    "Path parameter values are discovered from collection endpoints only.",
+    "A passed result means the control held for the tested object and identities, not that the endpoint is secure in general."
+  ]
+}

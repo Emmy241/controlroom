@@ -1,0 +1,91 @@
+{
+  "format": "finding-exchange",
+  "format_version": "1.0",
+  "source": {
+    "tool": "hostile-sample",
+    "tool_version": "0.1.0",
+    "run_id": "5eff7631-f38c-4768-912f-7b5068fefa74",
+    "generated_at": "2026-11-30T09:48:36.856015+00:00",
+    "scope": {
+      "label": "AWS account 111122223333 (j1-mx27zh3l), run 1",
+      "details": {
+        "aws_account_id": "111122223333",
+        "role_arn": "arn:aws:iam::111122223333:role/CloudScopeReadOnly",
+        "regions": "eu-west-1",
+        "mode": "fixture",
+        "source": "s1-passrole-escalation",
+        "rule_pack_version": "1.0.0",
+        "rule_pack_hash": "b789aa0429024be30cccc2f83d3b0da2a0d5dbd2606422799b016789575887c7",
+        "collected_at": "2026-11-29T19:16:13.905182+00:00",
+        "status": "completed",
+        "compared_with_run": null
+      }
+    },
+    "is_demo": true
+  },
+  "coverage": {
+    "tests_total": 20,
+    "by_outcome": {
+      "passed": 18,
+      "finding": 2
+    }
+  },
+  "findings": [
+    {
+      "key": "CS|fcbb40eff1c0d69f0dd363908754b478d8508183f88eec2e8908b537224b6a76",
+      "rule_id": "CS-IAM-001",
+      "rule_version": "1.0",
+      "title": "ops-automation is admin-equivalent",
+      "severity": "high",
+      "confidence": "high",
+      "status": "open",
+      "asset_hint": {
+        "type": "iam_principal",
+        "identifier": "arn:aws:iam::111122223333:role/ops-automation",
+        "display": "arn:aws:iam::111122223333:root"
+      },
+      "observed": "See https://evil.example/steal?c=1 and javascript:alert(document.cookie) and [click](https://evil.example)",
+      "inference": "ops-automation can perform any action in account 111122223333.\nAssumes: Service control policies and resource control policies are not evaluated.",
+      "impact": "A policy that allows every action (or every IAM or STS action) on every resource makes the principal equivalent to an account administrator, so its credentials or any path to it are a full account compromise.",
+      "remediation": "<script>alert(1)</script> Remove the wildcard.",
+      "verification": "Re-run the analysis: CS-IAM-001 should pass for this principal.",
+      "framework_hints": [
+        "NIST-CSF:PR.AA-05",
+        "NIST-CSF:ZZ.ZZ-99"
+      ]
+    },
+    {
+      "key": "CS|bf6675f1a8f50ebcb4a86dd877b8c9be078aa6d1721c83615c07e42ba2660ffa",
+      "rule_id": "CS-IAM-002",
+      "rule_version": "1.0",
+      "title": "dev-alice can escalate to ops-automation through lambda.amazonaws.com",
+      "severity": "critical",
+      "confidence": "high",
+      "status": "open",
+      "asset_hint": {
+        "type": "iam_principal",
+        "identifier": "arn:aws:iam::111122223333:user/dev-alice",
+        "display": "arn:aws:iam::111122223333:role/ops-automation"
+      },
+      "observed": "arn:aws:iam::111122223333:user/dev-alice#lambda-deploy statement /Statement/0 allows iam:PassRole (via dev-alice). [source iam:GetAccountAuthorizationDetails: arn:aws:iam::111122223333:user/dev-alice#lambda-deploy/document/Statement/0, collected 2026-11-29T10:00:00+00:00]\narn:aws:iam::111122223333:user/dev-alice#lambda-deploy statement /Statement/1 allows lambda:CreateFunction, lambda:InvokeFunction (via dev-alice). [source iam:GetAccountAuthorizationDetails: arn:aws:iam::111122223333:user/dev-alice#lambda-deploy/document/Statement/1, collected 2026-11-29T10:00:00+00:00]\nops-automation trusts lambda.amazonaws.com and is admin-equivalent. [source iam:GetAccountAuthorizationDetails: arn:aws:iam::111122223333:role/ops-automation/trust_policy/Statement/0, collected 2026-11-29T10:00:00+00:00]",
+      "inference": "dev-alice can create a lambda resource running as ops-automation and so gain its administrator permissions.\nAssumes: Service control policies and resource control policies are not evaluated.\nAssumes: The compute service accepts the role (its trust policy names it).",
+      "impact": "iam:PassRole together with permission to launch compute (Lambda, EC2, CloudFormation, Glue) lets a principal run code as the passed role, so it gains that role's permissions, a classic privilege-escalation path.",
+      "remediation": "Scope iam:PassRole to the specific roles the principal must pass, never `*`, and add the `iam:PassedToService` condition. Do not let non-admin principals pass administrator roles.\nExample (guidance only):\n{\n \"Version\": \"2012-10-17\",\n \"Statement\": [\n  {\n   \"Effect\": \"Allow\",\n   \"Action\": \"iam:PassRole\",\n   \"Resource\": \"arn:aws:iam::111122223333:role/app-lambda-execution\",\n   \"Condition\": {\n    \"StringEquals\": {\n     \"iam:PassedToService\": \"lambda.amazonaws.com\"\n    }\n   }\n  }\n ]\n}",
+      "verification": "Re-run the analysis: CS-IAM-002 should pass and the attack path disappear.",
+      "framework_hints": [
+        "NIST-CSF:PR.AA-05"
+      ]
+    }
+  ],
+  "limitations": [
+    "Read-only analysis of a point-in-time snapshot. CloudScope never changes the account.",
+    "Service control policies, resource control policies, session policies and NotPrincipal are not evaluated. Policy conditions are not evaluated: they lower confidence instead.",
+    "A permissions boundary is not modelled; when one is present, confidence is low.",
+    "Bucket policies are evaluated for public access only. Object ACLs, object ownership and access points are not collected.",
+    "Organisation trails managed from another account are not visible.",
+    "Login profiles are never collected, so console sign-in is assumed for users without an active access key.",
+    "Attack-path search is bounded (depth 6, 50 paths, 20,000 edges visited) and keeps the shortest path per entry point and target.",
+    "Checks that could not be assessed are listed as such and are never counted as passed.",
+    "No findings does not mean the account is secure."
+  ]
+}

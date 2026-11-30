@@ -108,8 +108,31 @@ async function upload<T>(path: `/api/${string}`, file: Blob, filename: string): 
 
 const UPLOAD_TIMEOUT_MS = 120_000;
 
+/** A findings file as the raw request body (JSON, at most 2 MB). Query parameters go in `path`. */
+async function sendFindings<T>(path: `/api/${string}`, file: Blob): Promise<T> {
+  const headers: Record<string, string> = {
+    Accept: "application/json",
+    "Content-Type": "application/json",
+  };
+  if (csrfToken) headers["X-CSRF-Token"] = csrfToken;
+  const resp = await fetch(path, {
+    method: "POST",
+    credentials: "same-origin",
+    headers,
+    body: file,
+    signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS),
+  });
+  const data: unknown = await resp.json().catch(() => null);
+  if (resp.ok) return data as T;
+  if (resp.status === 401) onUnauthenticated?.();
+  const detail =
+    resp.status === 413 ? "The file is larger than the 2 MB limit." : describe(data, resp.status);
+  throw new ApiError(resp.status, detail, resp.headers.get("x-request-id"), null, data);
+}
+
 export const api = {
   upload,
+  sendFindings,
   get: <T>(path: `/api/${string}`, signal?: AbortSignal) =>
     request<T>("GET", path, undefined, signal ? { signal } : {}),
   post: <T>(path: `/api/${string}`, body?: unknown) => request<T>("POST", path, body),
@@ -270,6 +293,7 @@ export interface AssetDetail extends Asset {
   depends_on: AssetBrief[];
   depended_on_by: AssetBrief[];
   risks: RiskBrief[];
+  findings: FindingBrief[];
 }
 
 export interface Risk extends RegisterEntity {
@@ -294,6 +318,7 @@ export interface RiskDetail extends Risk {
   acceptances: Acceptance[];
   remediation: Remediation[];
   acceptance_max_days: number;
+  findings: FindingBrief[];
 }
 
 export interface RiskHistoryEntry {
@@ -576,6 +601,7 @@ export interface Remediation {
   description: string;
   risk: RiskBrief | null;
   control: ControlBrief | null;
+  finding: FindingBrief | null;
   owner: Owner;
   due_date: string;
   status: RemediationStatus;
@@ -674,4 +700,87 @@ export interface OverviewData {
 
 export function tileHref(tile: Tile): string {
   return `/${tile.list}?${new URLSearchParams(tile.filter).toString()}`;
+}
+
+// --- Imported findings (M8) ----------------------------------------------------------------
+
+export type FindingStatus = "open" | "resolved" | "not_retested";
+export type ToolSeverity = "info" | "low" | "medium" | "high" | "critical";
+
+export interface FindingBrief {
+  id: string;
+  ref: string;
+  title: string;
+  source_tool: string;
+  status_in_source: FindingStatus;
+}
+
+export interface Finding {
+  id: string;
+  ref: string;
+  source_tool: string;
+  source_key: string;
+  rule_id: string;
+  rule_version: string;
+  title: string;
+  /** The tool's technical severity, never a business risk rating. */
+  severity: ToolSeverity;
+  confidence: "low" | "medium" | "high";
+  status_in_source: FindingStatus;
+  asset_type: string;
+  asset_identifier: string;
+  asset_display: string;
+  asset: AssetBrief | null;
+  risk: RiskBrief | null;
+  first_seen_at: string;
+  last_seen_at: string;
+  status_changed_at: string;
+}
+
+/** Untrusted text from a tool: always rendered as plain text, never as links or markup. */
+export interface FindingDetail extends Finding {
+  observed: string;
+  inference: string;
+  impact: string;
+  remediation_hint: string;
+  verification: string;
+  framework_hints: string[];
+  remediation: Remediation[];
+  severity_note: string;
+}
+
+export interface ImportPreview {
+  tool: string;
+  input_format: string;
+  format_version: string;
+  run_id: string;
+  generated_at: string;
+  is_demo: boolean;
+  file_sha256: string;
+  file_size: number;
+  findings_in_file: number;
+  counts: Record<string, number>;
+  samples: Record<string, { key: string; title: string; severity: string }[]>;
+  warnings: string[];
+  limitations: string[];
+  confirm_token: string;
+  expires_at: string;
+}
+
+export interface FindingImport {
+  id: string;
+  ref: string;
+  source_tool: string;
+  source_format: string;
+  format_version: string;
+  source_run_id: string;
+  source_generated_at: string;
+  source_is_demo: boolean;
+  file_sha256: string;
+  file_size: number;
+  counts: Record<string, number>;
+  warnings: number;
+  evidence_id: string | null;
+  imported_by: string | null;
+  imported_at: string;
 }

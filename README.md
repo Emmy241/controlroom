@@ -2,7 +2,14 @@
 
 A lightweight workspace that connects business assets, risks, controls, assessments, evidence and remediation, so that every assurance claim traces back to records. **A control is not effective merely because a policy document exists.** Effectiveness is derived from completed tests and current evidence, never typed in.
 
-> **Status: M7 (overview and reports).**
+> **Status: M8 (finding import: finding-exchange v1 and the APIShield adapter).**
+> * **Findings come in through one versioned contract** (`contracts/finding-exchange/v1/`) or an APIShield `report.json` 1.0. The bundled fixtures are real output of APIShield, AgentGuard and CloudScope.
+> * **Preview, then import.** The preview writes nothing; the import needs the preview's token and the same file, and is audited with the file's hash and the counts only.
+> * **Honest re-import:** a finding is resolved only when the tool re-tested it and it passed, and one the tool skipped is *not re-tested*, never fixed.
+> * **Imports never decide.** They don't rate risks, change control effectiveness or close actions. A person links a finding to an asset or a risk, creates a draft unrated risk from it, or creates a remediation action that still needs validation.
+> * **Untrusted files are checked** for size, depth, version and a closed schema before anything is written, and their text is always shown as plain text.
+>
+> **Earlier, M7 (overview and reports).**
 > * **The Overview** shows:
 >   * key figures (unsupported reductions, overdue actions, controls effective, tested and not tested, stale and due-soon evidence, expiring and pending acceptances);
 >   * the top risks by residual band;
@@ -76,7 +83,7 @@ A lightweight workspace that connects business assets, risks, controls, assessme
 > * **Least-privilege database role from day one (ADR-004).** The API connects as a role that owns nothing and cannot change the schema. This is tested and re-checked live in CI.
 > * **Hardened database image:** Postgres 17.11 by digest, patched packages, no `gosu`, runs as `postgres`. Trivy scans every image.
 >
-> Next: finding import (M8) and release hardening (M9). See [PLAN.md](PLAN.md).
+> Next: release hardening (M9). See [PLAN.md](PLAN.md).
 
 ## Quick start
 
@@ -115,6 +122,7 @@ Open <http://127.0.0.1:8080>.
   * [005 Derived control effectiveness](docs/adr/005-derived-control-effectiveness.md)
   * [006 Ordinal risk matrix](docs/adr/006-ordinal-risk-matrix.md)
   * [007 Destructive-action protocol](docs/adr/007-destructive-action-protocol.md)
+  * [008 Finding exchange import](docs/adr/008-finding-exchange-import.md)
   * [009 Framework catalog licensing](docs/adr/009-framework-catalog-licensing.md)
 
 All data is synthetic. ControlRoom connects to nothing outside its own stack.

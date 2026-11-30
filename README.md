@@ -2,7 +2,14 @@
 
 A lightweight workspace that connects business assets, risks, controls, assessments, evidence and remediation, so that every assurance claim traces back to records. **A control is not effective merely because a policy document exists.** Effectiveness is derived from completed tests and current evidence, never typed in.
 
-> **Status: M3 (risk matrix and rating history).**
+> **Status: M4 (evidence: metadata, private storage, versions, checksum, freshness).**
+> * **Metadata is required:** source, owner, collected date, review date and a confidentiality label. Freshness (current, due soon, expired) is computed from the review date in the workspace's timezone.
+> * **Uploads are private and screened.** Files are streamed into a store that only the API can reach: a 10 MB cap, PDF, PNG, JPEG, TXT, CSV and JSON whose content must match the extension, markup and archive polyglots refused, and random storage keys.
+> * **Downloads are inert attachments** (`nosniff`, a sandbox CSP). Restricted files are for assessors and owners only, and every download is audited.
+> * **Versions are immutable,** each with a SHA-256 taken at upload. "Verify checksum" re-hashes the stored file and records the result, and tampering shows as "Integrity check failed". This is integrity support, not proof of authenticity (ADR-003).
+> * **Deletion follows ADR-007:** a preview, a token and the typed reference.
+>
+> **Earlier, M3 (risk matrix and rating history).**
 > * **Configurable 5 × 5 matrix:** level labels and descriptions, 3–5 bands, validated for shape, unique labels and monotonicity. Versions are immutable, and owners create or activate them.
 > * **Ratings:** inherent and residual ratings with a required rationale, stored append-only with actor, time and matrix version. The band comes from the matrix, never from the client. **No multiplied score** is presented as a probability: ratings read "Likelihood 4 (Likely) × Impact 3 (Moderate) → High".
 > * **Older matrix and reductions:** ratings made on an older matrix say "re-rate needed". A lower residual band with no linked control is flagged as an unsupported reduction.
@@ -30,7 +37,7 @@ A lightweight workspace that connects business assets, risks, controls, assessme
 > * **Least-privilege database role from day one (ADR-004).** The API connects as a role that owns nothing and cannot change the schema. This is tested and re-checked live in CI.
 > * **Hardened database image:** Postgres 17.11 by digest, patched packages, no `gosu`, runs as `postgres`. Trivy scans every image.
 >
-> Next: evidence (M4), assessments (M5), remediation and acceptance (M6), reports (M7), finding import (M8) and release hardening (M9). See [PLAN.md](PLAN.md).
+> Next: assessments (M5), remediation and acceptance (M6), reports (M7), finding import (M8) and release hardening (M9). See [PLAN.md](PLAN.md).
 
 ## Quick start
 

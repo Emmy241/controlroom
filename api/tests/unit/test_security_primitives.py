@@ -149,7 +149,10 @@ def test_roles_are_a_strict_ladder() -> None:
     assert viewer < contributor < assessor < owner
     assert viewer == {Permission.WORKSPACE_READ}
     assert contributor == {Permission.WORKSPACE_READ, Permission.RECORDS_EDIT}
-    assert assessor == contributor | {Permission.ASSURANCE_PERFORM}
+    assert assessor == contributor | {
+        Permission.ASSURANCE_PERFORM,
+        Permission.EVIDENCE_RESTRICTED_READ,
+    }
 
 
 def test_only_owners_govern_manage_members_read_audit_or_delete_data() -> None:

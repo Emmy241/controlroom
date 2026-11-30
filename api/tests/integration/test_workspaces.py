@@ -23,7 +23,12 @@ def test_permissions_listed_match_role(world: World) -> None:
     workspace = world.workspace("acme", alice.user)
     world.add_member(workspace, bob.user, WorkspaceRole.ASSESSOR)
     body = bob.get(f"/api/workspaces/{workspace.id}").json()
-    assert body["my_permissions"] == ["assurance.perform", "records.edit", "workspace.read"]
+    assert body["my_permissions"] == [
+        "assurance.perform",
+        "evidence.restricted_read",
+        "records.edit",
+        "workspace.read",
+    ]
 
 
 def test_no_api_route_creates_workspaces(world: World) -> None:

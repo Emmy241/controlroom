@@ -5,6 +5,8 @@ import { DemoBadge, RoleBadge } from "../components/RoleBadge";
 import { EmptyState } from "../components/States";
 import { AuthProvider, useAuth } from "../features/auth/AuthProvider";
 import { LoginPage } from "../features/auth/LoginPage";
+import { EvidenceDetailPage } from "../features/evidence/EvidenceDetailPage";
+import { EvidencePage } from "../features/evidence/EvidencePage";
 import { Overview } from "../features/overview/Overview";
 import { AssetDetailPage } from "../features/register/AssetDetailPage";
 import { AssetsPage } from "../features/register/AssetsPage";
@@ -46,6 +48,7 @@ function crumbFor(pathname: string): string {
   if (pathname.startsWith("/risks")) return "Risks";
   if (pathname.startsWith("/assets")) return "Assets";
   if (pathname.startsWith("/controls")) return "Controls";
+  if (pathname.startsWith("/evidence")) return "Evidence";
   if (pathname === "/") return "Overview";
   return "Not found";
 }
@@ -184,6 +187,8 @@ function Shell() {
             <Route path="/assets/:assetId" element={<AssetDetailPage />} />
             <Route path="/controls" element={<ControlsPage />} />
             <Route path="/controls/:controlId" element={<ControlDetailPage />} />
+            <Route path="/evidence" element={<EvidencePage />} />
+            <Route path="/evidence/:evidenceId" element={<EvidenceDetailPage />} />
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="*" element={<EmptyState title="Page not found" />} />
           </Routes>

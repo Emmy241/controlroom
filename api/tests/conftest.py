@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import tempfile
 from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -20,6 +22,7 @@ def make_settings(**overrides: object) -> Settings:
         "database_url": TEST_DB_URL,
         "secret_key": TEST_SECRET,
         "session_cookie_secure": False,
+        "evidence_dir": Path(tempfile.gettempdir()) / "controlroom-test-evidence",
     }
     values.update(overrides)
     return Settings(**values)  # type: ignore[arg-type]

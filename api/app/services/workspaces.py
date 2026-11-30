@@ -12,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session as DbSession
 
 from app import audit
+from app.domain.evidence import valid_timezone
 from app.models import ActorType, AuditEvent, User, Workspace, WorkspaceMember, WorkspaceRole
 from app.security import confirm_tokens
 from app.services import matrix as matrix_service
@@ -58,16 +59,26 @@ def list_for_user(db: DbSession, user_id: uuid.UUID) -> list[tuple[Workspace, Wo
     return [(t, r) for t, r in rows]
 
 
-def create(db: DbSession, *, name: str, slug: str, owner: User, is_demo: bool = False) -> Workspace:
+def create(
+    db: DbSession,
+    *,
+    name: str,
+    slug: str,
+    owner: User,
+    is_demo: bool = False,
+    timezone: str = "UTC",
+) -> Workspace:
     """Operator CLI only (no API route): creates a workspace with its first owner."""
     name = name.strip()
+    if not valid_timezone(timezone):
+        raise InvalidWorkspaceError("timezone must be an IANA name such as Europe/London")
     if not 1 <= len(name) <= 120:
         raise InvalidWorkspaceError("name must be 1-120 characters")
     if not SLUG.fullmatch(slug):
         raise InvalidWorkspaceError("slug must be 3-40 lowercase letters, digits or hyphens")
     if db.scalar(select(Workspace.id).where(Workspace.slug == slug)) is not None:
         raise InvalidWorkspaceError("a workspace with that slug already exists")
-    workspace = Workspace(name=name, slug=slug, is_demo=is_demo)
+    workspace = Workspace(name=name, slug=slug, is_demo=is_demo, timezone=timezone)
     db.add(workspace)
     db.flush()
     db.add(WorkspaceMember(workspace_id=workspace.id, user_id=owner.id, role=WorkspaceRole.OWNER))

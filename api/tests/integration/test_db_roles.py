@@ -199,6 +199,13 @@ def test_provisioning_rejects_unsafe_input(database: Database, role: str, passwo
         "UPDATE matrix_versions SET bands = '[]'",
         "DELETE FROM matrix_versions",
         "TRUNCATE matrix_versions",
+        "UPDATE evidence_versions SET sha256 = repeat('0', 64)",
+        "DELETE FROM evidence_versions",
+        "TRUNCATE evidence_versions",
+        "ALTER TABLE evidence_versions DISABLE TRIGGER ALL",
+        "UPDATE evidence_verifications SET result = 'match'",
+        "DELETE FROM evidence_verifications",
+        "TRUNCATE evidence_verifications",
         "INSERT INTO framework_refs (framework, framework_version, ref_id, label) "
         "VALUES ('ISO27001', '2022', 'A.9.9', 'injected')",
         "UPDATE framework_refs SET label = 'tampered'",

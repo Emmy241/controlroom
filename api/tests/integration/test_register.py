@@ -313,6 +313,10 @@ def test_mappings_are_indicative_with_rationale(org: Org) -> None:
         url, json={"framework_ref_id": 999999, "rationale": "No such reference"}
     )
     assert missing.status_code == 404
+    # Beyond the integer column: a 422, never a database error (found by Schemathesis).
+    for huge in (2**31, 2**63):
+        resp = org.owner.post(url, json={"framework_ref_id": huge, "rationale": "Out of range id"})
+        assert resp.status_code == 422
     detail = org.owner.get(f"{org.base}/controls/{control['id']}").json()
     assert [m["framework_ref"]["ref_id"] for m in detail["mappings"]] == ["A.8.3", "PR.AA-05"]
     assert detail["mapping_disclaimer"] == MAPPING_DISCLAIMER

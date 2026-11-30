@@ -34,6 +34,7 @@ class Route:
     permission: Permission
     ok_status: int
     body: dict[str, Any] | None = None
+    content: bytes | None = None  # a raw upload body instead of JSON
 
 
 ROUTES = [
@@ -199,6 +200,72 @@ ROUTES = [
             "rationale": "Matrix test rationale long enough",
         },
     ),
+    # --- M4: evidence ---
+    Route("GET", "/api/workspaces/{t}/evidence", Permission.WORKSPACE_READ, 200),
+    Route(
+        "POST",
+        "/api/workspaces/{t}/evidence",
+        Permission.RECORDS_EDIT,
+        201,
+        {
+            "title": "Matrix evidence",
+            "source": "Matrix export",
+            "source_kind": "system_export",
+            "owner_user_id": "{o}",
+            "collected_at": "2026-01-01",
+            "review_by": "2030-01-01",
+            "confidentiality": "internal",
+        },
+    ),
+    Route("GET", "/api/workspaces/{t}/evidence/{e}", Permission.WORKSPACE_READ, 200),
+    Route(
+        "PATCH",
+        "/api/workspaces/{t}/evidence/{e}",
+        Permission.RECORDS_EDIT,
+        200,
+        {"title": "Matrix evidence renamed"},
+    ),
+    Route(
+        "POST",
+        "/api/workspaces/{t}/evidence/{e}/versions?filename=matrix.txt",
+        Permission.RECORDS_EDIT,
+        201,
+        content=b"matrix upload\n",
+    ),
+    Route(
+        "POST",
+        "/api/workspaces/{t}/evidence/{e}/versions/metadata-only",
+        Permission.RECORDS_EDIT,
+        201,
+        {"note": "Matrix metadata-only note, long enough."},
+    ),
+    Route(
+        "GET",
+        "/api/workspaces/{t}/evidence/{e}/versions/{ev}/download",
+        Permission.WORKSPACE_READ,
+        200,
+    ),
+    # Restricted evidence: the file itself needs assessor or owner (PLAN §1.3).
+    Route(
+        "GET",
+        "/api/workspaces/{t}/evidence/{er}/versions/{erv}/download",
+        Permission.EVIDENCE_RESTRICTED_READ,
+        200,
+    ),
+    Route(
+        "POST",
+        "/api/workspaces/{t}/evidence/{e}/versions/{ev}/verify",
+        Permission.RECORDS_EDIT,
+        200,
+    ),
+    Route("POST", "/api/workspaces/{t}/evidence/{e}/delete-preview", Permission.DATA_DELETE, 200),
+    Route(
+        "DELETE",
+        "/api/workspaces/{t}/evidence/{e}",
+        Permission.DATA_DELETE,
+        409,
+        {"confirm_token": "9999999999." + "0" * 64, "confirm": "EVD-001"},
+    ),
 ]
 
 # Placeholder -> OpenAPI path parameter (for the route-coverage guard).
@@ -212,6 +279,10 @@ PLACEHOLDERS = {
     "{c3}": "{control_id}",
     "{mp}": "{mapping_id}",
     "{mv}": "{version_id}",
+    "{e}": "{evidence_id}",
+    "{er}": "{evidence_id}",
+    "{ev}": "{version_id}",
+    "{erv}": "{version_id}",
 }
 # DELETE /risks/{r}/assets/{a3} names its second parameter asset_id, not to_asset_id.
 PARAM_OVERRIDES = {
@@ -227,6 +298,7 @@ SNAPSHOT_SUFFIXES = (
     "/risks?include_archived=true",
     "/controls?include_archived=true",
     "/matrix/versions",
+    "/evidence",
 )
 MEMBER_ROLES = [role.value for role in WorkspaceRole]
 CALLERS = ["anonymous", "outsider", "other_workspace_owner", *MEMBER_ROLES]
@@ -331,7 +403,38 @@ def _register_fixture(owner: Actor, workspace_id: str) -> dict[str, str]:
         "mp": str(mp),
         "fr": str(second),
         "mv": str(owner.get(f"{base}/matrix").json()["id"]),
+        **_evidence_fixture(owner, base, owner_id),
     }
+
+
+def _evidence_fixture(owner: Actor, base: str, owner_id: str) -> dict[str, str]:
+    """Evidence e (internal) and er (restricted), each with one stored file version."""
+    ids: dict[str, str] = {}
+    for key, label in (("e", "internal"), ("er", "restricted")):
+        created = owner.post(
+            f"{base}/evidence",
+            json={
+                "title": f"Fixture evidence {key}",
+                "source": "Fixture export",
+                "source_kind": "system_export",
+                "owner_user_id": owner_id,
+                "collected_at": "2026-01-01",
+                "review_by": "2030-01-01",
+                "confidentiality": label,
+            },
+        )
+        assert created.status_code == 201, created.text
+        evidence_id = created.json()["id"]
+        uploaded = owner.client.post(
+            f"{base}/evidence/{evidence_id}/versions",
+            params={"filename": "fixture.txt"},
+            content=b"fixture\n",
+            headers={**owner.headers(), "Content-Type": "application/octet-stream"},
+        )
+        assert uploaded.status_code == 201, uploaded.text
+        ids[key] = evidence_id
+        ids[f"{key}v"] = uploaded.json()["versions"][0]["id"]
+    return ids
 
 
 def _fill(value: Any, ids: dict[str, str]) -> Any:
@@ -349,11 +452,13 @@ def _call(
 ) -> httpx.Response:
     path = route.path.format(t=workspace_id or s.workspace_id, m=s.target_member_id, **s.ids)
     kwargs: dict[str, Any] = {"json": _fill(route.body, s.ids), "headers": {}}
+    if route.content is not None:
+        kwargs = {"content": route.content, "headers": {"Content-Type": "application/octet-stream"}}
     if caller == "anonymous":
         resp: httpx.Response = s.world.client().request(route.method, path, **kwargs)
         return resp
     actor = {"outsider": s.outsider, "other_workspace_owner": s.other_owner, **s.members}[caller]
-    kwargs["headers"] = actor.headers()
+    kwargs["headers"] = {**kwargs["headers"], **actor.headers()}
     resp = actor.client.request(route.method, path, **kwargs)
     return resp
 
@@ -413,6 +518,7 @@ def test_removed_member_loses_access_immediately(scenario: Scenario) -> None:
 
 def test_every_workspace_route_is_in_matrix(scenario: Scenario) -> None:
     def to_openapi(path: str) -> str:
+        path = path.split("?", 1)[0]
         if path in PARAM_OVERRIDES:
             return PARAM_OVERRIDES[path]
         for placeholder, param in PLACEHOLDERS.items():

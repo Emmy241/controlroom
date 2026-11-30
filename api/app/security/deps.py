@@ -160,3 +160,4 @@ RecordsEditor = Annotated[WorkspaceAccess, Depends(require_workspace(Permission.
 GovernanceDecider = Annotated[
     WorkspaceAccess, Depends(require_workspace(Permission.GOVERNANCE_DECIDE))
 ]
+DataDeleter = Annotated[WorkspaceAccess, Depends(require_workspace(Permission.DATA_DELETE))]

@@ -1,6 +1,6 @@
 # Architecture
 
-This describes ControlRoom as built so far (M3). The target design is in [PLAN.md](../PLAN.md) §1.
+This describes ControlRoom as built so far (M4). The target design is in [PLAN.md](../PLAN.md) §1.
 
 ## Containers and networks
 
@@ -98,6 +98,25 @@ Preview (`POST …/delete-preview`) returns the impact and an HMAC token bound t
   * a lower residual band with no linked control is *unsupported*;
   * with linked controls, it is *unknown* until M5 supplies control effectiveness (never assumed effective).
 * **Audit.** `matrix.version_create`, `matrix.activate` and `risk.rating_add` (levels, band, matrix version; never the rationale).
+
+## Evidence (M4, ADR-003)
+
+* **Metadata** (`evidence`) is all required: title, source, source kind, owner (a member), collected date, review date and confidentiality. The collected date cannot be in the future, and the review date cannot come before it (API and CHECK).
+* **Freshness** is derived at read time, never stored. "Today" is the date in `workspaces.timezone` (IANA, default UTC):
+  * `expired` after the review date;
+  * `due_soon` with 30 days or fewer left;
+  * `current` otherwise.
+* **Versions** (`evidence_versions`) are immutable: an append-only trigger plus runtime grants. Each is either a stored file (UUID key, sanitised filename, validated type, size, sha256) or metadata-only with a note. The current version is the latest one.
+* **The store** (`app/evidence/store.py`) is a directory on the `evidence-data` volume. Only `api` mounts it, so nginx cannot serve it.
+* **Uploads** stream the raw body:
+  * the size cap is checked as the body arrives;
+  * the SHA-256 and the content screening (`app/domain/evidence.py`) run in the same pass;
+  * the file is written to a private temporary file and moved to its key only when accepted.
+
+  nginx allows 11 MB, unbuffered, on the upload route only.
+* **Downloads** are attachments with `nosniff`, `default-src 'none'; sandbox` and a fixed type. Restricted files need `evidence.restricted_read` (assessor, owner), and every download is audited.
+* **Verification** recomputes the hash from storage and appends `match`, `mismatch` or `missing` to `evidence_verifications`. A failed latest result shows "Integrity check failed".
+* **Deletion** follows ADR-007, with the evidence reference as the typed value.
 
 ## Backend layers (PLAN §1.2)
 

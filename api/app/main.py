@@ -12,9 +12,10 @@ from fastapi.responses import JSONResponse
 
 from app.config import AppEnv, Settings, get_settings
 from app.db import Database
+from app.evidence.store import EvidenceStore, LocalFsEvidenceStore
 from app.logging_config import configure_logging
 from app.middleware import RequestContextMiddleware
-from app.routers import auth, health, matrix, register, workspaces
+from app.routers import auth, evidence, health, matrix, register, workspaces
 from app.services.auth import LoginLimiter
 
 log = logging.getLogger("controlroom")
@@ -25,6 +26,7 @@ API_PREFIX = "/api"
 def create_app(
     settings: Settings | None = None,
     database: Database | None = None,
+    evidence_store: EvidenceStore | None = None,
 ) -> FastAPI:
     settings = settings or get_settings()
     configure_logging(settings.log_level)
@@ -47,6 +49,7 @@ def create_app(
     )
     app.state.settings = settings
     app.state.db = db
+    app.state.evidence_store = evidence_store or LocalFsEvidenceStore(settings.evidence_dir)
     app.state.login_limiter = LoginLimiter(settings.login_attempts_per_minute)
 
     @app.exception_handler(RequestValidationError)
@@ -61,5 +64,6 @@ def create_app(
     app.include_router(workspaces.router, prefix=API_PREFIX)
     app.include_router(register.router, prefix=API_PREFIX)
     app.include_router(matrix.router, prefix=API_PREFIX)
+    app.include_router(evidence.router, prefix=API_PREFIX)
     app.add_middleware(RequestContextMiddleware)
     return app

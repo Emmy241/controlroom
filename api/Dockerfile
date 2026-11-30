@@ -15,6 +15,9 @@ FROM python:3.12.16-slim-trixie AS runtime
 # Base images lag distro security fixes; apply them at build time.
 RUN apt-get update  && apt-get upgrade -y --no-install-recommends  && rm -rf /var/lib/apt/lists/*
 RUN groupadd --system --gid 10001 app && useradd --system --uid 10001 --gid app --no-create-home app
+# The private evidence store (ADR-003). A named volume mounted here inherits this owner and
+# mode on first use, so only the api user can read it. nginx never mounts it.
+RUN mkdir -p /data/evidence && chown 10001:10001 /data/evidence && chmod 0700 /data/evidence
 WORKDIR /srv
 COPY --from=build --chown=root:root /srv /srv
 ENV PATH="/srv/.venv/bin:$PATH" PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1

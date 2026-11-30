@@ -9,6 +9,7 @@ type State =
 
 const CHECK_LABELS: Record<string, string> = {
   database: "Database",
+  evidence_store: "Evidence store",
 };
 
 export function Overview() {
@@ -30,8 +31,9 @@ export function Overview() {
     <>
       <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Overview</h1>
       <p className="mt-1 text-sm text-muted">
-        Platform status. Risks, controls, assessments, evidence and remediation become available in
-        later milestones. Every figure ControlRoom shows will be derived from its records.
+        Platform status. The register, risk ratings and evidence are available; assessments and
+        remediation arrive in later milestones. Every figure ControlRoom shows will be derived from
+        its records.
       </p>
 
       <section

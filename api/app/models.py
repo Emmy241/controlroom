@@ -14,6 +14,7 @@ from typing import Any
 
 from sqlalchemy import (
     JSON,
+    BigInteger,
     Date,
     DateTime,
     Enum,
@@ -44,6 +45,7 @@ class Permission(StrEnum):
     MEMBERS_MANAGE = "members.manage"
     AUDIT_READ = "audit.read"
     DATA_DELETE = "data.delete"  # destructive-action protocol (ADR-007)
+    EVIDENCE_RESTRICTED_READ = "evidence.restricted_read"  # download restricted files
 
 
 class WorkspaceRole(StrEnum):
@@ -62,7 +64,7 @@ class WorkspaceRole(StrEnum):
 # on top of this ladder by domain rules from M5-M6.
 _VIEWER = frozenset({Permission.WORKSPACE_READ})
 _CONTRIBUTOR = _VIEWER | {Permission.RECORDS_EDIT}
-_ASSESSOR = _CONTRIBUTOR | {Permission.ASSURANCE_PERFORM}
+_ASSESSOR = _CONTRIBUTOR | {Permission.ASSURANCE_PERFORM, Permission.EVIDENCE_RESTRICTED_READ}
 ROLE_PERMISSIONS: dict[WorkspaceRole, frozenset[Permission]] = {
     WorkspaceRole.VIEWER: _VIEWER,
     WorkspaceRole.CONTRIBUTOR: _CONTRIBUTOR,
@@ -126,6 +128,10 @@ class Workspace(Base):
     slug: Mapped[str] = mapped_column(String(40), unique=True, nullable=False)
     is_demo: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
     created_at: Mapped[datetime] = _created_at()
+    # IANA name; evidence freshness is judged by the date in this timezone (M4).
+    timezone: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="UTC", server_default="UTC"
+    )
     # The active risk matrix version (ADR-006). Versions themselves are immutable.
     active_matrix_version_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("matrix_versions.id", ondelete="SET NULL", use_alter=True)
@@ -512,4 +518,103 @@ class RiskRating(Base):
             ondelete="CASCADE",
         ),
         Index("ix_risk_ratings_risk_kind", "risk_id", "kind", "created_at"),
+    )
+
+
+# --- Evidence (M4, ADR-003) -----------------------------------------------------------------
+
+
+class SourceKind(StrEnum):
+    SYSTEM_EXPORT = "system_export"
+    SCREENSHOT = "screenshot"
+    DOCUMENT = "document"
+    ATTESTATION = "attestation"
+    TOOL_REPORT = "tool_report"
+
+
+class VerificationResult(StrEnum):
+    MATCH = "match"
+    MISMATCH = "mismatch"
+    MISSING = "missing"
+
+
+class Evidence(Base):
+    """Evidence metadata. Its files are immutable versions; the current version is the
+    latest one. Freshness is derived at read time from `review_by`, never stored."""
+
+    __tablename__ = "evidence"
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    ref: Mapped[str] = mapped_column(String(12), nullable=False)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    description: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    source: Mapped[str] = mapped_column(String(200), nullable=False)
+    source_kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    owner_user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), nullable=False)
+    collected_at: Mapped[date] = mapped_column(Date, nullable=False)
+    review_by: Mapped[date] = mapped_column(Date, nullable=False)
+    confidentiality: Mapped[str] = mapped_column(String(16), nullable=False)
+    created_at: Mapped[datetime] = _created_at()
+    updated_at: Mapped[datetime] = _created_at()
+
+    owner: Mapped[User] = relationship(lazy="joined")
+
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "id", name="uq_evidence_workspace_id_id"),
+        UniqueConstraint("workspace_id", "ref", name="uq_evidence_ref"),
+    )
+
+
+class EvidenceVersion(Base):
+    """Immutable (trigger + runtime grants). Either a stored file (key, sanitised filename,
+    validated type, size, sha256) or metadata-only with a note, e.g. a physical attestation."""
+
+    __tablename__ = "evidence_versions"
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    workspace_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
+    evidence_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
+    version_no: Mapped[int] = mapped_column(nullable=False)
+    storage_key: Mapped[str | None] = mapped_column(String(32), unique=True)
+    original_filename: Mapped[str | None] = mapped_column(String(120))
+    media_type: Mapped[str | None] = mapped_column(String(40))
+    size_bytes: Mapped[int | None] = mapped_column(BigInteger)
+    sha256: Mapped[str | None] = mapped_column(String(64))
+    note: Mapped[str | None] = mapped_column(Text)
+    uploaded_by: Mapped[uuid.UUID | None] = mapped_column()
+    uploaded_at: Mapped[datetime] = _created_at()
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["workspace_id", "evidence_id"],
+            ["evidence.workspace_id", "evidence.id"],
+            ondelete="CASCADE",
+        ),
+        UniqueConstraint("evidence_id", "version_no", name="uq_evidence_versions_no"),
+        UniqueConstraint("workspace_id", "id", name="uq_evidence_versions_workspace_id_id"),
+    )
+
+
+class EvidenceVerification(Base):
+    """Append-only: each "Verify checksum" recomputes the hash from storage and records it."""
+
+    __tablename__ = "evidence_verifications"
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    workspace_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
+    evidence_version_id: Mapped[uuid.UUID] = mapped_column(nullable=False, index=True)
+    result: Mapped[str] = mapped_column(String(10), nullable=False)
+    computed_sha256: Mapped[str | None] = mapped_column(String(64))
+    actor_user_id: Mapped[uuid.UUID | None] = mapped_column()
+    verified_at: Mapped[datetime] = _created_at()
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["workspace_id", "evidence_version_id"],
+            ["evidence_versions.workspace_id", "evidence_versions.id"],
+            ondelete="CASCADE",
+        ),
     )

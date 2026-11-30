@@ -12,6 +12,8 @@ dependencies = [
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.3",
     "sqlalchemy>=2.1.9",
+    # IANA timezone data for evidence freshness; slim images and Windows lack a system copy.
+    "tzdata>=2026.6",
     "uvicorn[standard]>=0.54.0",
 ]
 

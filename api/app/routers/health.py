@@ -47,6 +47,7 @@ async def _probe(name: str, check: Callable[[], None]) -> CheckState:
 async def readyz(request: Request, response: Response) -> Readiness:
     checks: dict[str, CheckState] = {
         "database": await _probe("database", request.app.state.db.check),
+        "evidence_store": await _probe("evidence_store", request.app.state.evidence_store.check),
     }
     if any(state == "fail" for state in checks.values()):
         response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE

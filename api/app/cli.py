@@ -2,6 +2,7 @@
 
     python -m app.cli create-user --email you@example.local --name "Your Name"
     python -m app.cli create-workspace --name "Acme" --slug acme --owner-email you@example.local
+        [--timezone Europe/London]
     python -m app.cli seed-demo
     python -m app.cli provision-app-role     # run as the database owner (compose `migrate`)
 
@@ -24,8 +25,10 @@ from sqlalchemy.orm import Session as DbSession
 from app.config import load_settings
 from app.db import Database
 from app.db_roles import RoleConfigError, provision_app_role
+from app.evidence.store import EvidenceStore, LocalFsEvidenceStore
 from app.models import User, Workspace, WorkspaceRole
 from app.security.passwords import PasswordPolicyError
+from app.seed.evidence import seed_evidence
 from app.seed.register import seed_register
 from app.services import auth as auth_service
 from app.services import workspaces as workspace_service
@@ -42,6 +45,7 @@ DEMO_WORKSPACES = [
     (
         "Northwind Payments (demo)",
         "northwind",
+        "Europe/London",
         "alice@demo.controlroom.local",
         [
             ("lee@demo.controlroom.local", WorkspaceRole.OWNER),
@@ -50,7 +54,7 @@ DEMO_WORKSPACES = [
             ("erin@demo.controlroom.local", WorkspaceRole.VIEWER),
         ],
     ),
-    ("Contoso Health (demo)", "contoso", "erin@demo.controlroom.local", []),
+    ("Contoso Health (demo)", "contoso", "UTC", "erin@demo.controlroom.local", []),
 ]
 
 
@@ -76,13 +80,17 @@ def register_user_cmd(db: DbSession, email: str, name: str) -> int:
     return 0
 
 
-def register_workspace_cmd(db: DbSession, name: str, slug: str, owner_email: str) -> int:
+def register_workspace_cmd(
+    db: DbSession, name: str, slug: str, owner_email: str, timezone: str = "UTC"
+) -> int:
     owner = auth_service.find_user_by_email(db, owner_email)
     if owner is None or not owner.is_active:
         print("Could not create workspace: no active user with that email", file=sys.stderr)
         return 1
     try:
-        workspace = workspace_service.create(db, name=name, slug=slug, owner=owner)
+        workspace = workspace_service.create(
+            db, name=name, slug=slug, owner=owner, timezone=timezone
+        )
     except workspace_service.InvalidWorkspaceError as exc:
         print(f"Could not create workspace: {exc}", file=sys.stderr)
         return 1
@@ -90,7 +98,7 @@ def register_workspace_cmd(db: DbSession, name: str, slug: str, owner_email: str
     return 0
 
 
-def seed_demo_cmd(db: DbSession) -> int:
+def seed_demo_cmd(db: DbSession, store: EvidenceStore) -> int:
     """Idempotent. Creates synthetic users (passwords printed once) and two workspaces."""
     created: dict[str, User] = {}
     new_accounts: list[tuple[str, str]] = []
@@ -109,11 +117,16 @@ def seed_demo_cmd(db: DbSession) -> int:
     else:
         print("Demo accounts already present (passwords were shown at first seed).")
 
-    for name, slug, owner_email, members in DEMO_WORKSPACES:
+    for name, slug, timezone, owner_email, members in DEMO_WORKSPACES:
         workspace = db.scalar(select(Workspace).where(Workspace.slug == slug))
         if workspace is None:
             workspace = workspace_service.create(
-                db, name=name, slug=slug, owner=created[owner_email], is_demo=True
+                db,
+                name=name,
+                slug=slug,
+                owner=created[owner_email],
+                is_demo=True,
+                timezone=timezone,
             )
             print(f"Created demo workspace {slug}")
         for email, role in members:
@@ -133,7 +146,15 @@ def seed_demo_cmd(db: DbSession) -> int:
             "control": created["sam@demo.controlroom.local"],
         },
     ):
-        print("Seeded the Northwind register: 6 assets, 4 risks, 6 controls (synthetic).")
+        print("Seeded the Northwind register: 6 assets, 5 risks, 6 controls (synthetic).")
+    if northwind is not None and seed_evidence(
+        db,
+        northwind,
+        store,
+        owner=created["sam@demo.controlroom.local"],
+        restricted_owner=created["dana@demo.controlroom.local"],
+    ):
+        print("Seeded Northwind evidence: current, due soon, expired and restricted (synthetic).")
     print("Only Erin belongs to both workspaces, with a different role in each.")
     return 0
 
@@ -160,6 +181,7 @@ def main(argv: list[str] | None = None) -> int:
     ct.add_argument("--name", required=True)
     ct.add_argument("--slug", required=True)
     ct.add_argument("--owner-email", required=True)
+    ct.add_argument("--timezone", default="UTC", help="IANA name, e.g. Europe/London")
     sub.add_parser("seed-demo", help="create synthetic demo accounts and workspaces")
     sub.add_parser(
         "provision-app-role",
@@ -167,7 +189,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    database = Database(load_settings())
+    settings = load_settings()
+    database = Database(settings)
     try:
         if args.command == "provision-app-role":
             return provision_app_role_cmd(database)
@@ -175,8 +198,10 @@ def main(argv: list[str] | None = None) -> int:
             if args.command == "create-user":
                 return register_user_cmd(db, args.email, args.name)
             if args.command == "create-workspace":
-                return register_workspace_cmd(db, args.name, args.slug, args.owner_email)
-            return seed_demo_cmd(db)
+                return register_workspace_cmd(
+                    db, args.name, args.slug, args.owner_email, args.timezone
+                )
+            return seed_demo_cmd(db, LocalFsEvidenceStore(settings.evidence_dir))
     finally:
         database.dispose()
 

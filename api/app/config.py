@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from enum import StrEnum
 from functools import lru_cache
+from pathlib import Path
 from typing import Annotated, Literal
 
 from pydantic import Field, SecretStr, ValidationError, field_validator, model_validator
@@ -53,6 +54,11 @@ class Settings(BaseSettings):
         "http://localhost:5173",
     ]
     login_attempts_per_minute: int = Field(default=5, ge=1, le=100)
+
+    # Private evidence store (ADR-003): a directory only the api container mounts.
+    evidence_dir: Path = Path("/data/evidence")
+    # 10 MiB, enforced while streaming (PLAN §1.4). nginx allows 11m on the upload route.
+    evidence_max_bytes: int = Field(default=10 * 1024 * 1024, ge=1024, le=10 * 1024 * 1024)
 
     @field_validator("allowed_origins", mode="before")
     @classmethod

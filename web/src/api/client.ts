@@ -81,7 +81,35 @@ async function request<T>(
   );
 }
 
+/**
+ * Uploads a file as the raw request body (the API streams it and enforces the size cap; there
+ * is no multipart parsing). The filename travels as a query parameter and is metadata only.
+ */
+async function upload<T>(path: `/api/${string}`, file: Blob, filename: string): Promise<T> {
+  const headers: Record<string, string> = {
+    Accept: "application/json",
+    "Content-Type": "application/octet-stream",
+  };
+  if (csrfToken) headers["X-CSRF-Token"] = csrfToken;
+  const resp = await fetch(`${path}?filename=${encodeURIComponent(filename)}`, {
+    method: "POST",
+    credentials: "same-origin",
+    headers,
+    body: file,
+    signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS),
+  });
+  const data: unknown = await resp.json().catch(() => null);
+  if (resp.ok) return data as T;
+  if (resp.status === 401) onUnauthenticated?.();
+  const detail =
+    resp.status === 413 ? "The file is larger than the 10 MB limit." : describe(data, resp.status);
+  throw new ApiError(resp.status, detail, resp.headers.get("x-request-id"), null, data);
+}
+
+const UPLOAD_TIMEOUT_MS = 120_000;
+
 export const api = {
+  upload,
   get: <T>(path: `/api/${string}`, signal?: AbortSignal) =>
     request<T>("GET", path, undefined, signal ? { signal } : {}),
   post: <T>(path: `/api/${string}`, body?: unknown) => request<T>("POST", path, body),
@@ -120,6 +148,7 @@ export interface Workspace {
   name: string;
   slug: string;
   is_demo: boolean;
+  timezone?: string;
   created_at: string;
   my_role: WorkspaceRole;
   my_permissions: string[];
@@ -345,4 +374,72 @@ export interface RatingsSummary {
   };
   active_matrix_version: number;
   ordinal_note: string;
+}
+
+// --- Evidence (M4) -------------------------------------------------------------------------
+
+export type SourceKind =
+  "system_export" | "screenshot" | "document" | "attestation" | "tool_report";
+export type Freshness = "current" | "due_soon" | "expired";
+export type Integrity = "unverified" | "verified" | "integrity_failed" | "no_file";
+
+export interface Evidence {
+  id: string;
+  ref: string;
+  title: string;
+  description: string;
+  source: string;
+  source_kind: SourceKind;
+  owner: Owner;
+  collected_at: string;
+  review_by: string;
+  confidentiality: Classification;
+  freshness: Freshness;
+  days_to_review: number;
+  current_version_no: number | null;
+  integrity: Integrity;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface EvidenceVersion {
+  id: string;
+  version_no: number;
+  has_file: boolean;
+  original_filename: string | null;
+  media_type: string | null;
+  size_bytes: number | null;
+  sha256: string | null;
+  note: string | null;
+  uploaded_by: string | null;
+  uploaded_at: string;
+  integrity: Integrity;
+  can_download: boolean;
+}
+
+export interface Verification {
+  id: string;
+  version_id: string;
+  version_no: number;
+  result: "match" | "mismatch" | "missing";
+  expected_sha256: string;
+  computed_sha256: string | null;
+  actor_user_id: string | null;
+  verified_at: string;
+}
+
+export interface EvidenceDetail extends Evidence {
+  versions: EvidenceVersion[];
+  verifications: Verification[];
+  can_download_files: boolean;
+  integrity_note: string;
+  timezone: string;
+}
+
+/** Dry-run result of a deletion (ADR-007). A blocked deletion has reasons and no token. */
+export interface DeletePreview {
+  impact: Record<string, unknown> & { blocking_reasons?: string[] };
+  confirm_token: string | null;
+  expires_at: string | null;
+  confirm_with: string;
 }

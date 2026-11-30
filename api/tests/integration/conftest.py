@@ -16,6 +16,7 @@ from sqlalchemy import text
 
 from app.config import Settings
 from app.db import Database
+from app.evidence.store import LocalFsEvidenceStore
 from app.main import create_app
 from app.models import User, Workspace, WorkspaceRole
 from app.services import auth as auth_service
@@ -79,8 +80,14 @@ def database(migrated: Database) -> Database:
 
 
 @pytest.fixture
-def app(pg_settings: Settings, database: Database) -> FastAPI:
-    return create_app(pg_settings, database=database)
+def evidence_store(tmp_path: Path) -> LocalFsEvidenceStore:
+    """A private, per-test evidence directory (the store is a plain directory, ADR-003)."""
+    return LocalFsEvidenceStore(tmp_path / "evidence")
+
+
+@pytest.fixture
+def app(pg_settings: Settings, database: Database, evidence_store: LocalFsEvidenceStore) -> FastAPI:
+    return create_app(pg_settings, database=database, evidence_store=evidence_store)
 
 
 @dataclass

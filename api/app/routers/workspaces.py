@@ -36,6 +36,7 @@ def _workspace_out(workspace: Workspace, role: WorkspaceRole) -> WorkspaceOut:
         name=workspace.name,
         slug=workspace.slug,
         is_demo=workspace.is_demo,
+        timezone=workspace.timezone,
         created_at=workspace.created_at,
         my_role=role,
         my_permissions=sorted(p.value for p in ROLE_PERMISSIONS[role]),

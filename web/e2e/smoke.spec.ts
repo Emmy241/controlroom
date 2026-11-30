@@ -27,7 +27,8 @@ test("sign in, manage a member with preview and typed confirmation, read the aud
   await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
   await expect(page.getByText("Synthetic data only")).toBeVisible();
   const status = page.getByRole("region", { name: "System status" });
-  await expect(status.getByText("Available")).toHaveCount(1);
+  await expect(status.getByText("Available")).toHaveCount(2); // database and evidence store
+  await expect(status.getByText("Evidence store")).toBeVisible();
 
   await page.getByRole("link", { name: "Settings", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
@@ -171,4 +172,77 @@ test("create an asset, a risk and a control, link them and map the control", asy
   await expect(
     page.getByRole("list", { name: "Rating history" }).getByRole("listitem"),
   ).toHaveCount(2);
+});
+
+test("add evidence, upload a file, verify its checksum, download it and delete it", async ({
+  page,
+}) => {
+  const tag = Date.now().toString(36);
+  const content = `user,decision\nalice-${tag},keep\n`;
+  await signIn(page);
+
+  await page.getByRole("link", { name: "Evidence", exact: true }).click();
+  await page.getByRole("button", { name: "New evidence" }).click();
+  const form = page.getByRole("form", { name: "New evidence" });
+  await form.getByLabel(/^Title/).fill(`Access review ${tag}`);
+  await form.getByLabel(/^Source \(required\)/).fill("IdP admin console export");
+  await form.getByLabel(/^Source kind/).selectOption("system_export");
+  await form.getByLabel(/^Owner/).selectOption({ index: 1 });
+  await form.getByLabel(/^Confidentiality/).selectOption("restricted");
+  const today = new Date().toISOString().slice(0, 10);
+  await form.getByLabel(/^Collected on/).fill(today);
+  await form.getByLabel(/^Review by/).fill("2030-01-31");
+  await form.getByRole("button", { name: "Create evidence" }).click();
+  await expect(
+    page.getByRole("heading", { name: new RegExp(`Access review ${tag}`) }),
+  ).toBeVisible();
+  await expect(page.getByText(/^.?Current$/).first()).toBeVisible();
+  await expect(page.getByText("No file or attestation has been added yet.")).toBeVisible();
+
+  const addVersion = page.getByRole("form", { name: "Add a version" });
+  await addVersion.getByLabel(/^File/).setInputFiles({
+    name: "access-review.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from(content),
+  });
+  await addVersion.getByRole("button", { name: "Add version" }).click();
+  const versions = page.getByRole("list", { name: "Evidence versions" });
+  await expect(versions.getByText("access-review.csv")).toBeVisible();
+  await expect(versions.getByText("Not verified yet")).toBeVisible();
+
+  await versions.getByRole("button", { name: "Verify checksum" }).click();
+  await expect(versions.getByText("Checksum verified")).toBeVisible();
+  await expect(
+    page.getByRole("list", { name: "Verification history" }).getByText(/✓ Match on v1/),
+  ).toBeVisible();
+
+  // The download is an inert attachment carrying exactly the uploaded bytes.
+  const href = await versions.getByRole("link", { name: "Download" }).getAttribute("href");
+  const download = await page.request.get(href ?? "");
+  expect(download.status()).toBe(200);
+  expect(await download.text()).toBe(content);
+  expect(download.headers()["content-disposition"]).toBe(
+    'attachment; filename="access-review.csv"',
+  );
+  expect(download.headers()["content-security-policy"]).toBe("default-src 'none'; sandbox");
+  expect(download.headers()["x-content-type-options"]).toBe("nosniff");
+
+  // A disguised HTML file is refused with a reason.
+  await addVersion.getByLabel(/^File/).setInputFiles({
+    name: "report.pdf",
+    mimeType: "application/pdf",
+    buffer: Buffer.from("<html><script>alert(1)</script></html>"),
+  });
+  await addVersion.getByRole("button", { name: "Add version" }).click();
+  await expect(addVersion.getByText(/content does not match its extension/)).toBeVisible();
+
+  // Deletion: server preview, typed reference, then gone.
+  await page.getByRole("button", { name: "Delete…" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByText(/permanently deletes 1 version\(s\)/)).toBeVisible();
+  const ref = (await dialog.getByText(/^Type EVD-\d+ to confirm$/).textContent()) ?? "";
+  await dialog.getByLabel(/to confirm/).fill(ref.replace(/^Type | to confirm$/g, ""));
+  await dialog.getByRole("button", { name: "Delete permanently" }).click();
+  await expect(page.getByRole("heading", { name: "Evidence", exact: true })).toBeVisible();
+  await expect(page.getByText(`Access review ${tag}`)).toHaveCount(0);
 });

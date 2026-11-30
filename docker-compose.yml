@@ -59,6 +59,10 @@ services:
     build: ./api
     image: controlroom-api:local
     <<: [*runtime-env, *hardening]
+    volumes:
+      # Private evidence store (ADR-003): mounted only here. web (nginx) has no access, so
+      # files are reachable only through the authorised, audited download route.
+      - evidence-data:/data/evidence
     depends_on:
       db: { condition: service_healthy }
       migrate: { condition: service_completed_successfully }
@@ -83,3 +87,4 @@ networks:
 
 volumes:
   db-data: {}
+  evidence-data: {}

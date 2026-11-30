@@ -168,6 +168,69 @@ jobs:
             --name "CI workspace" --slug ci-workspace --owner-email e2e@ci.controlroom.local
       - name: Seed the demo register as the runtime role (output holds throwaway passwords)
         run: docker compose run --rm -T api python -m app.cli seed-demo > /dev/null
+      - name: Evidence stays private - nginx has no evidence path, content never reaches logs (T10, T11)
+        run: |
+          # web (nginx) must not mount the evidence volume; only api does.
+          web_mounts=$(docker inspect "$(docker compose ps -q web)" --format '{{range .Mounts}}{{.Destination}} {{end}}')
+          api_mounts=$(docker inspect "$(docker compose ps -q api)" --format '{{range .Mounts}}{{.Destination}} {{end}}')
+          case " $api_mounts " in *" /data/evidence "*) ;; *) echo "api lacks the evidence volume"; exit 1;; esac
+          case " $web_mounts " in *evidence*|*"/data"*) echo "web can see evidence: $web_mounts"; exit 1;; esac
+          docker compose exec -T web sh -c 'test ! -e /data/evidence' || { echo "web has /data/evidence"; exit 1; }
+          CANARY="CANARY-$(python3 -c 'import uuid; print(uuid.uuid4().hex)')"
+          echo "CANARY=$CANARY" >> "$GITHUB_ENV"
+          CANARY="$CANARY" python3 - <<'PY'
+          import http.cookiejar, json, os, urllib.error, urllib.request
+          base, canary = "http://127.0.0.1:8080", os.environ["CANARY"]
+          jar = http.cookiejar.CookieJar()
+          opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+          def call(method, path, body=None, headers=None, raw=None):
+              data = raw if raw is not None else (json.dumps(body).encode() if body is not None else None)
+              h = {"Origin": base, **(headers or {})}
+              if body is not None:
+                  h["Content-Type"] = "application/json"
+              req = urllib.request.Request(base + path, data=data, method=method, headers=h)
+              try:
+                  with opener.open(req) as resp:
+                      return resp.status, resp.read()
+              except urllib.error.HTTPError as err:
+                  return err.code, err.read()
+          status, body = call("POST", "/api/auth/login",
+                              {"email": "e2e@ci.controlroom.local", "password": os.environ["E2E_PASSWORD"]})
+          assert status == 200, status
+          csrf = {"X-CSRF-Token": json.loads(body)["csrf_token"]}
+          status, body = call("GET", "/api/workspaces")
+          ws = next(w for w in json.loads(body) if w["slug"] == "ci-workspace")
+          me = json.loads(call("GET", "/api/auth/session")[1])["user"]["id"]
+          root = f"/api/workspaces/{ws['id']}/evidence"
+          status, body = call("POST", root, {
+              "title": "CI canary evidence", "source": "CI", "source_kind": "document",
+              "owner_user_id": me, "collected_at": "2026-01-01", "review_by": "2030-01-01",
+              "confidentiality": "restricted"}, csrf)
+          assert status == 201, (status, body)
+          evidence = json.loads(body)["id"]
+          octet = {**csrf, "Content-Type": "application/octet-stream"}
+          up = f"{root}/{evidence}/versions?filename=canary.txt"
+          status, body = call("POST", up, headers=octet, raw=f"note,{canary}\n".encode())
+          assert status == 201, (status, body)
+          assert canary.encode() not in body
+          version = json.loads(body)["versions"][0]["id"]
+          # Through nginx: 10 MiB + 1 is refused, the download is an inert attachment.
+          status, _ = call("POST", f"{root}/{evidence}/versions?filename=big.txt",
+                           headers=octet, raw=b"a" * (10 * 1024 * 1024 + 1))
+          assert status == 413, status
+          status, body = call("GET", f"{root}/{evidence}/versions/{version}/download")
+          assert status == 200 and canary.encode() in body, status
+          status, body = call("POST", f"{root}/{evidence}/versions/{version}/verify", headers=csrf)
+          assert status == 200 and json.loads(body)["result"] == "match", body
+          # nginx serves no evidence path: such URLs fall through to the SPA, never a file.
+          for path in ("/data/evidence/", "/evidence/", f"/data/evidence/{evidence}"):
+              status, body = call("GET", path)
+              assert canary.encode() not in body, path
+          print("evidence upload, download and verification work through nginx")
+          PY
+          if docker compose logs --no-color | grep -qF -- "$CANARY"; then
+            echo "evidence content leaked into container logs"; exit 1
+          fi
       - name: No secrets in container logs
         run: |
           logs=$(docker compose logs --no-color)

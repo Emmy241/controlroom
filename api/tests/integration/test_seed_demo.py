@@ -7,12 +7,16 @@ import pytest
 from sqlalchemy import func, select
 
 from app.cli import seed_demo_cmd
+from app.evidence.store import LocalFsEvidenceStore
 from app.models import (
     Asset,
     AssetDependency,
     AuditEvent,
     Control,
     ControlMapping,
+    Evidence,
+    EvidenceVerification,
+    EvidenceVersion,
     MatrixVersion,
     Risk,
     RiskAsset,
@@ -22,6 +26,7 @@ from app.models import (
     WorkspaceMember,
     WorkspaceRole,
 )
+from app.services import evidence as evidence_service
 from app.services import matrix as matrix_service
 from tests.integration.conftest import World
 
@@ -38,13 +43,13 @@ def _count(db: object, model: type, workspace_id: object) -> int:
 
 
 def test_seed_is_idempotent_and_builds_a_consistent_register(
-    world: World, capsys: pytest.CaptureFixture[str]
+    world: World, evidence_store: LocalFsEvidenceStore, capsys: pytest.CaptureFixture[str]
 ) -> None:
     with world.database.session_factory() as db:
-        assert seed_demo_cmd(db) == 0
+        assert seed_demo_cmd(db, evidence_store) == 0
         first = capsys.readouterr().out
         assert "DEMO ACCOUNTS" in first and "Seeded the Northwind register" in first
-        assert seed_demo_cmd(db) == 0
+        assert seed_demo_cmd(db, evidence_store) == 0
         second = capsys.readouterr().out
         assert "already present" in second and "Seeded" not in second
 
@@ -125,3 +130,37 @@ def test_seed_is_idempotent_and_builds_a_consistent_register(
             latest[(insider.id, "residual")],
         )
         assert state == "unsupported"
+
+        # Evidence (PLAN §4): generated files in every freshness state, restricted evidence, a
+        # superseded version, a metadata-only attestation and verified checksums.
+        assert northwind.timezone == "Europe/London"
+        evidence = list(db.scalars(select(Evidence).where(Evidence.workspace_id == northwind.id)))
+        on = evidence_service.today(northwind)
+        states = {e.title: evidence_service.freshness_of(e, on) for e in evidence}
+        assert sorted(set(states.values())) == ["current", "due_soon", "expired"]
+        assert states["Backup restore test of the orders database"] == "expired"
+        assert states["MFA enforcement setting"] == "due_soon"
+        assert [e.confidentiality for e in evidence].count("restricted") == 1
+        assert _count(db, EvidenceVersion, northwind.id) == 7
+        files = list(
+            db.scalars(
+                select(EvidenceVersion).where(
+                    EvidenceVersion.workspace_id == northwind.id,
+                    EvidenceVersion.storage_key.is_not(None),
+                )
+            )
+        )
+        assert len(files) == 6
+        for version in files:  # every generated file is really in the private store
+            assert evidence_store.digest(str(version.storage_key)) == (
+                version.sha256,
+                version.size_bytes,
+            )
+        assert {v.media_type for v in files} == {
+            "text/csv",
+            "image/png",
+            "application/pdf",
+            "application/json",
+        }
+        assert _count(db, EvidenceVerification, northwind.id) == 3
+        assert _count(db, Evidence, contoso.id) == 0

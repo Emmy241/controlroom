@@ -1,6 +1,16 @@
 # Limitations
 
-Updated every milestone. At M3:
+Updated every milestone. At M4:
+
+* **A checksum is integrity support, not authenticity.** A match shows the stored bytes are unchanged since upload. It does not show who produced the file or when: there is no signing and no trusted timestamp. Someone with write access to both the volume and the database could replace a file and its hash together.
+* **Verification runs on request.** There is no scheduler (ADR-001), so files are re-hashed when someone presses "Verify checksum". M5 adds a check when evidence is bound to a test.
+* **No antivirus scanning, preview, OCR or parsing.** Uploads are screened (allowlisted types whose content matches the extension; markup and archives refused) and then stored and served as opaque attachments. DOCX, XLSX and other Office formats are not accepted (PLAN Q5).
+* **One local store.** Files live on a single Docker volume. Back it up together with the database; restoring one without the other leaves files or rows that do not match. There is no S3 backend.
+* **Freshness uses the workspace timezone**, set by the operator CLI (`create-workspace --timezone`). There is no settings screen for it yet.
+* **Deleting evidence removes every version.** Single versions cannot be deleted. Deletion is blocked once a version is bound to a test (M5).
+* **A crash during deletion can leave unreachable files** in the store (the rows are already gone). They are never served, because nothing points at them.
+
+At M3:
 
 * **Reductions are labelled, not blocked.** A residual band below the inherent band is always allowed, because it is a judgement. It is flagged "unsupported" when no control is linked, and "unknown" while linked controls are unassessed (until M5).
 * **One 5 × 5 shape.** The matrix is always five likelihood by five impact levels, with 3–5 bands. Other shapes are not supported.

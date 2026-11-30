@@ -19,6 +19,7 @@ from app.models import (
     ControlStatus,
     ControlType,
     RiskStatus,
+    SourceKind,
     Treatment,
     WorkspaceRole,
 )
@@ -89,6 +90,7 @@ class WorkspaceOut(BaseModel):
     name: str
     slug: str
     is_demo: bool
+    timezone: str
     created_at: datetime
     my_role: WorkspaceRole
     my_permissions: list[str]
@@ -145,6 +147,8 @@ Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 LongText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)]
 OptionalText = Annotated[str, StringConstraints(strip_whitespace=True, max_length=4000)]
+
+PG_INT_MAX = 2_147_483_647  # PostgreSQL `integer`; a larger ID must be a 422, not a DataError
 
 # Fixed wording wherever a framework mapping appears (ADR-009); no compliance percentage.
 MAPPING_DISCLAIMER = (
@@ -371,7 +375,7 @@ class ControlDetailOut(ControlOut):
 
 
 class MappingAdd(StrictModel):
-    framework_ref_id: int = Field(ge=1)
+    framework_ref_id: int = Field(ge=1, le=PG_INT_MAX)  # an integer column: larger is a 422
     rationale: Annotated[
         str, StringConstraints(strip_whitespace=True, min_length=10, max_length=1000)
     ]
@@ -458,3 +462,109 @@ class RatingsSummaryOut(BaseModel):
     reduction: ReductionOut
     active_matrix_version: int
     ordinal_note: str
+
+
+# --- Evidence (M4, ADR-003) -----------------------------------------------------------------
+
+INTEGRITY_NOTE = (
+    "A SHA-256 match shows the stored file is unchanged since upload. It is integrity "
+    "support, not proof of authenticity: it does not show who produced the file or when."
+)
+FreshnessState = Literal["current", "due_soon", "expired"]
+IntegrityState = Literal["unverified", "verified", "integrity_failed", "no_file"]
+Source = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+Note = Annotated[str, StringConstraints(strip_whitespace=True, min_length=20, max_length=4000)]
+
+
+class EvidenceCreate(StrictModel):
+    title: Title
+    description: OptionalText = ""
+    source: Source
+    source_kind: SourceKind
+    owner_user_id: uuid.UUID
+    collected_at: date
+    review_by: date
+    confidentiality: Classification
+
+
+class EvidenceUpdate(_Patch):
+    title: Title | None = None
+    description: OptionalText | None = None
+    source: Source | None = None
+    source_kind: SourceKind | None = None
+    owner_user_id: uuid.UUID | None = None
+    collected_at: date | None = None
+    review_by: date | None = None
+    confidentiality: Classification | None = None
+
+
+class MetadataOnlyVersionCreate(StrictModel):
+    note: Note = Field(description="What was inspected and where, e.g. a physical attestation")
+
+
+class VerificationOut(BaseModel):
+    id: uuid.UUID
+    version_id: uuid.UUID
+    version_no: int
+    result: Literal["match", "mismatch", "missing"]
+    expected_sha256: str
+    computed_sha256: str | None
+    actor_user_id: uuid.UUID | None
+    verified_at: datetime
+
+
+class EvidenceVersionOut(BaseModel):
+    id: uuid.UUID
+    version_no: int
+    has_file: bool
+    # Hidden (null) for restricted evidence unless the caller may download restricted files.
+    original_filename: str | None
+    media_type: str | None
+    size_bytes: int | None
+    sha256: str | None
+    note: str | None
+    uploaded_by: uuid.UUID | None
+    uploaded_at: datetime
+    integrity: IntegrityState
+    can_download: bool
+
+
+class EvidenceOut(BaseModel):
+    id: uuid.UUID
+    ref: str
+    title: str
+    description: str
+    source: str
+    source_kind: SourceKind
+    owner: OwnerOut
+    collected_at: date
+    review_by: date
+    confidentiality: Classification
+    freshness: FreshnessState
+    days_to_review: int
+    current_version_no: int | None
+    integrity: IntegrityState
+    created_at: datetime
+    updated_at: datetime
+
+
+class EvidenceDetailOut(EvidenceOut):
+    versions: list[EvidenceVersionOut]
+    verifications: list[VerificationOut]
+    can_download_files: bool
+    integrity_note: str = INTEGRITY_NOTE
+    timezone: str
+
+
+class DeletePreviewOut(BaseModel):
+    """Dry-run result (ADR-007). A blocked deletion carries reasons and no token."""
+
+    impact: dict[str, object]
+    confirm_token: str | None
+    expires_at: datetime | None
+    confirm_with: str = Field(description="Type this value to confirm")
+
+
+class ConfirmedDeletion(StrictModel):
+    confirm_token: str = Field(max_length=128)
+    confirm: str = Field(max_length=254)

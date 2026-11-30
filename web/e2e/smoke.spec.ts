@@ -507,3 +507,55 @@ test("accept a risk with an independent approver, supersede it, validate a remed
   await dialog.getByRole("button", { name: "Remove member" }).click();
   await expect(memberRow).toHaveCount(0);
 });
+
+test("overview figures link to lists with the same count; reports download as attachments", async ({
+  page,
+}) => {
+  await signIn(page);
+  const figures = page.getByRole("region", { name: "Key figures" });
+  const tiles = figures.getByRole("link");
+  await expect(tiles.first()).toBeVisible();
+  const count = await tiles.count();
+  expect(count).toBeGreaterThanOrEqual(9);
+  // Each figure's own filtered API list returns exactly that many items.
+  for (let i = 0; i < count; i++) {
+    const tile = tiles.nth(i);
+    const [, number] = /: (\d+)$/.exec((await tile.getAttribute("aria-label")) ?? "") ?? [];
+    const href = (await tile.getAttribute("href")) ?? "";
+    const [list, query] = href.slice(1).split("?");
+    // The workspace the app is showing: the remembered one, else the first (as the app does).
+    const workspaceId = await page.evaluate(async () => {
+      const remembered = window.localStorage.getItem("controlroom.selectedWorkspace");
+      const r = await fetch("/api/workspaces");
+      const items = (await r.json()) as { id: string }[];
+      return items.find((w) => w.id === remembered)?.id ?? items[0]?.id ?? "";
+    });
+    const resp = await page.request.get(`/api/workspaces/${workspaceId}/${list}?${query}&limit=1`);
+    expect(resp.status()).toBe(200);
+    expect(((await resp.json()) as { total: number }).total).toBe(Number(number));
+  }
+  await figures.getByRole("link", { name: /^Overdue remediation actions/ }).click();
+  await expect(page).toHaveURL(/\/remediation\?overdue=true/);
+  await expect(page.getByRole("heading", { name: "Remediation" })).toBeVisible();
+
+  await page.getByRole("link", { name: "Reports", exact: true }).click();
+  const register = page.getByRole("region", { name: "Risk register" });
+  const csvHref =
+    (await register.getByRole("link", { name: "Download CSV" }).getAttribute("href")) ?? "";
+  const csv = await page.request.get(csvHref);
+  expect(csv.status()).toBe(200);
+  expect(csv.headers()["content-disposition"]).toMatch(
+    /^attachment; filename="controlroom-.*\.csv"$/,
+  );
+  expect(csv.headers()["content-security-policy"]).toBe("default-src 'none'; sandbox");
+  expect((await csv.text()).split("\r\n")[0]).toContain('"ref","title","status"');
+  const mdHref =
+    (await page
+      .getByRole("region", { name: "Executive report" })
+      .getByRole("link", { name: "Download Markdown" })
+      .getAttribute("href")) ?? "";
+  const md = await (await page.request.get(mdHref)).text();
+  expect(md).toContain("# Executive risk and control assurance report");
+  expect(md).toContain("not probabilities");
+  expect(md).not.toContain("<script>");
+});

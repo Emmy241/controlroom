@@ -331,3 +331,33 @@ def revoke(db: DbSession, *, actor: User, item: RiskAcceptance, note: str) -> Ri
     db.commit()
     db.refresh(item)
     return item
+
+
+def withdraw(
+    db: DbSession, *, actor: User, role: WorkspaceRole, item: RiskAcceptance
+) -> RiskAcceptance:
+    """Take back an open request: the requester, or any owner (for example when the
+    nominated approver has left). A new request is possible afterwards."""
+    _lock_requested(db, item)
+    if item.status != AcceptanceStatus.REQUESTED:
+        db.rollback()
+        raise ConflictError("Only an open request can be withdrawn.")
+    if actor.id != item.requested_by and role != WorkspaceRole.OWNER:
+        _audit(
+            db,
+            actor,
+            "acceptance.withdraw",
+            item,
+            {"reason": "not the requester or an owner"},
+            AuditOutcome.DENIED,
+        )
+        db.commit()
+        raise ForbiddenError("not the requester or an owner")
+    item.status = AcceptanceStatus.WITHDRAWN
+    item.withdrawn_by = actor.id
+    item.withdrawn_at = _now()
+    db.flush()
+    _audit(db, actor, "acceptance.withdraw", item)
+    db.commit()
+    db.refresh(item)
+    return item

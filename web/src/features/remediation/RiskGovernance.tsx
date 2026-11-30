@@ -144,6 +144,19 @@ function AcceptanceItem({
           </div>
         </div>
       )}
+      {a.can_withdraw && (
+        <div className="mt-2">
+          <Button
+            variant="secondary"
+            disabled={busy}
+            onClick={() =>
+              void run(() => api.post(`${base}/${a.id}/withdraw`)).then((ok) => ok && onChange())
+            }
+          >
+            Withdraw request
+          </Button>
+        </div>
+      )}
       {a.can_revoke && (
         <div className="mt-2 grid gap-2">
           <TextAreaField label="Reason for revoking" value={note} onChange={setNote} />

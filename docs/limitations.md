@@ -1,12 +1,20 @@
 # Limitations
 
-Updated every milestone. At M6:
+Updated every milestone. At M7:
+
+* **Reports are snapshots on demand.** They are built when requested from current records, and nothing is stored. Exporting the same report later can give different figures if the records changed. The export's generated-at time and the audit row say when.
+* **No scheduled or emailed reports,** and no PDF. The Markdown report renders in any Markdown viewer.
+* **One fixed report layout.** Columns and sections are not configurable.
+* **Top risks are the five highest residual bands** among open, rated risks, ordered by band, then impact, then likelihood. It is an ordering of ordinal judgements, not a score.
+* **Derived list filters are applied in memory** over a workspace's rows. That is fine at this scale and would need indexing or materialisation for very large workspaces.
+
+At M6:
 
 * **No notifications.** Nothing tells an approver about a waiting request or an owner about an overdue action. Both show on the risk and remediation pages (no scheduler, ADR-001).
 * **Expiry and supersession are derived, not events.** An acceptance becomes `expired` or `superseded` the moment it is read after the date passes or the residual is re-rated. No audit row is written at that moment; the reads explain it.
-* **One nominated approver per request.** If they leave or lose the owner role, the request cannot be decided; request again with another approver.
+* **One nominated approver per request.** If they leave or lose the owner role, the request cannot be decided. From M7 the requester or an owner can withdraw it and request again with another approver.
 * **The acceptance maximum is a workspace setting** (`acceptance_max_days`, default 365) with no settings screen yet.
-* **Requests cannot be withdrawn.** A request stays open until its approver decides it; a rejected request can be followed by a new one.
+* **Requests could not be withdrawn** in M6; M7 adds withdrawal by the requester or an owner.
 * **Remediation links to risks and controls only.** Links to imported findings arrive with imports (M8).
 * **A closed action cannot be reopened.** If a fix regresses, open a new action.
 

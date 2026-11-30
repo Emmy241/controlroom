@@ -376,6 +376,21 @@ ROUTES = [
         200,
         {"note": "Matrix revocation note."},
     ),
+    # --- M7: withdrawal, overview and reports ---
+    # acc was requested by the second owner, so among these callers only an owner may take
+    # it back (the requester-or-owner rule): contributors and assessors get 403 as well.
+    Route(
+        "POST",
+        "/api/workspaces/{t}/risks/{ra}/acceptances/{acc}/withdraw",
+        Permission.GOVERNANCE_DECIDE,
+        200,
+    ),
+    Route("GET", "/api/workspaces/{t}/overview", Permission.WORKSPACE_READ, 200),
+    Route("GET", "/api/workspaces/{t}/reports/executive", Permission.WORKSPACE_READ, 200),
+    Route("GET", "/api/workspaces/{t}/reports/risk-register.csv", Permission.WORKSPACE_READ, 200),
+    Route(
+        "GET", "/api/workspaces/{t}/reports/evidence-freshness.csv", Permission.WORKSPACE_READ, 200
+    ),
 ]
 
 # Placeholder -> OpenAPI path parameter (for the route-coverage guard).

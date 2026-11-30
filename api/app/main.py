@@ -24,6 +24,7 @@ from app.routers import (
     matrix,
     register,
     remediation,
+    reports,
     workspaces,
 )
 from app.services.auth import LoginLimiter
@@ -78,5 +79,6 @@ def create_app(
     app.include_router(assessments.router, prefix=API_PREFIX)
     app.include_router(remediation.router, prefix=API_PREFIX)
     app.include_router(acceptances.router, prefix=API_PREFIX)
+    app.include_router(reports.router, prefix=API_PREFIX)
     app.add_middleware(RequestContextMiddleware)
     return app

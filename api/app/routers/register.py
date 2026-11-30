@@ -25,6 +25,7 @@ from app.models import (
     Treatment,
     Workspace,
 )
+from app.routers import snapshot
 from app.routers.assurance_views import assessment_briefs, effectiveness_out
 from app.routers.briefs import control_brief as _control_brief
 from app.routers.briefs import owner_out as _owner
@@ -62,11 +63,13 @@ from app.schemas import (
 from app.security.deps import DbDep, RecordsEditor, WorkspaceAccess, WorkspaceReader
 from app.services import acceptances as acceptance_svc
 from app.services import assessments as assessment_svc
+from app.services import evidence as evidence_svc
 from app.services import matrix as matrix_svc
 from app.services import register as svc
 from app.services import remediation as remediation_svc
 
 router = APIRouter(prefix="/workspaces/{workspace_id}", tags=["register"])
+DERIVED_SCAN = 100_000  # derived filters are applied in memory over the workspace's rows
 
 Limit = Annotated[int, Query(ge=1, le=200)]
 Offset = Annotated[int, Query(ge=0, le=100_000)]
@@ -333,7 +336,22 @@ def list_risks(
     direction: Direction = "asc",
     limit: Limit = 50,
     offset: Offset = 0,
+    reduction: Literal["no_reduction", "supported", "unsupported", "unknown"] | None = None,
+    acceptance: Literal[
+        "requested",
+        "active",
+        "expiring",
+        "expired",
+        "superseded",
+        "revoked",
+        "rejected",
+        "withdrawn",
+    ]
+    | None = None,
 ) -> Page[RiskOut]:
+    """`reduction` and `acceptance` filter on derived state (M7): the same derivation as the
+    Overview tiles that link here, so a tile's count and this list's total agree."""
+    derived_filter = reduction is not None or acceptance is not None
     rows, total = svc.list_entities(
         db,
         Risk,
@@ -343,9 +361,20 @@ def list_risks(
         include_archived=include_archived,
         sort=sort,
         direction=direction,
-        limit=limit,
-        offset=offset,
+        limit=DERIVED_SCAN if derived_filter else limit,
+        offset=0 if derived_filter else offset,
     )
+    if derived_filter:
+        derived = snapshot.risk_derived(db, access.workspace, rows)
+        today = evidence_svc.today(access.workspace)
+        rows = [
+            r
+            for r in rows
+            if (reduction is None or derived[r.id].reduction == reduction)
+            and (acceptance is None or derived[r.id].matches_acceptance(acceptance, today))
+        ]
+        total = len(rows)
+        rows = rows[offset : offset + limit]
     members = svc.member_ids(db, access.workspace.id)
     latest = matrix_svc.current(db, [r.id for r in rows])
     accepted = acceptance_summaries(db, access.workspace, [r.id for r in rows])
@@ -512,7 +541,13 @@ def list_controls(
     direction: Direction = "asc",
     limit: Limit = 50,
     offset: Offset = 0,
+    effectiveness: Literal[
+        "effective", "partially_effective", "ineffective", "not_tested", "tested"
+    ]
+    | None = None,
 ) -> Page[ControlOut]:
+    """`effectiveness` filters on the derived current effectiveness (M7); `tested` means
+    anything but `not_tested`."""
     rows, total = svc.list_entities(
         db,
         Control,
@@ -522,11 +557,15 @@ def list_controls(
         include_archived=include_archived,
         sort=sort,
         direction=direction,
-        limit=limit,
-        offset=offset,
+        limit=DERIVED_SCAN if effectiveness else limit,
+        offset=0 if effectiveness else offset,
     )
     members = svc.member_ids(db, access.workspace.id)
     effective = assessment_svc.control_effectiveness(db, access.workspace, [c.id for c in rows])
+    if effectiveness:
+        rows = [c for c in rows if snapshot.effectiveness_matches(effective[c.id], effectiveness)]
+        total = len(rows)
+        rows = rows[offset : offset + limit]
     return Page[ControlOut](
         items=[_control_out(c, members, effective[c.id]) for c in rows], total=total
     )

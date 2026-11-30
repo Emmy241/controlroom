@@ -1,6 +1,6 @@
 # Architecture
 
-This describes ControlRoom as built so far (M6). The target design is in [PLAN.md](../PLAN.md) §1.
+This describes ControlRoom as built so far (M7). The target design is in [PLAN.md](../PLAN.md) §1.
 
 ## Containers and networks
 
@@ -146,7 +146,7 @@ Preview (`POST …/delete-preview`) returns the impact and an HMAC token bound t
 * **Risk acceptances** (`risk_acceptances`) are requested with a rationale, an expiry and a nominated approver.
   * **Expiry:** at most `workspaces.acceptance_max_days` (default 365) ahead.
   * **The approver:** an owner who is neither the requester nor the risk owner.
-  * **Deciding:** only the nominated approver may decide. The rule is checked again at decision time and refused with 403; the attempt is audited.
+  * **Deciding:** only the nominated approver may decide. The rule is checked again at decision time and refused with 403; the attempt is audited. From M7, the requester or an owner can withdraw an open request.
   * **Approval** binds the risk's current residual rating. The only later change is `approved → revoked`, by an owner.
   * **Derived states** (`domain/acceptance.py`): a newer residual rating makes the acceptance `superseded`, and a passed expiry makes it `expired`. Only `active` means the risk is accepted, so the risk register shows the derived state, never a stored "accepted".
 * **The database backstop:**
@@ -157,6 +157,24 @@ Preview (`POST …/delete-preview`) returns the impact and an HMAC token bound t
     * the request text and expiry never change;
     * no other transitions;
     * no deletion except with the workspace or the parent.
+
+## Overview and reports (M7)
+
+* **One snapshot, built on demand.** `routers/snapshot.py` builds a read-only picture of a workspace from its records: risks with their ratings, reduction support and acceptance state; controls with their current effectiveness; actions with overdue; evidence with freshness and integrity.
+  * The Overview, the executive report and both CSVs are all built from it. Nothing is cached or stored.
+  * The list filters behind every Overview tile use the same derivations: `reduction` and `acceptance` on risks, `effectiveness` on controls, `freshness` on evidence, `overdue` on remediation. So a tile's count and its list's total are the same computation (tested).
+* **Counting rules:**
+  * archived risks and controls are excluded;
+  * a control counts as effective only when its current derived effectiveness is `effective`;
+  * a risk counts as accepted only when its acceptance is `active`.
+* **Exports** (`routers/reports.py`, `domain/rendering.py`):
+  * **Executive report:** JSON, or Markdown with every record value escaped by `md_text`.
+  * **CSVs:** the risk register and evidence freshness, every cell quoted, and formula-leading cells (`= + - @`, tab, carriage return) prefixed with `'`.
+  * **Downloads:** all are attachments with `nosniff`, `default-src 'none'; sandbox` and `no-store`.
+  * **Content:** exports hold no evidence content and no filenames.
+  * **Audit:** every export writes `report.export` with its kind, format and row count.
+  * **Access:** viewers can export.
+* **Acceptance withdrawal:** `requested → withdrawn`, by the requester or any owner, audited (migration 0008). A request whose nominated approver left can be taken back, and a new request made.
 
 ## Backend layers (PLAN §1.2)
 

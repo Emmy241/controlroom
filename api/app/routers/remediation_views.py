@@ -130,6 +130,8 @@ def acceptance_outs(
                 requested_at=a.requested_at,
                 can_decide=can_decide,
                 can_revoke=a.status == AcceptanceStatus.APPROVED and role == WorkspaceRole.OWNER,
+                can_withdraw=a.status == AcceptanceStatus.REQUESTED
+                and (a.requested_by == caller.id or role == WorkspaceRole.OWNER),
             )
         )
     return out

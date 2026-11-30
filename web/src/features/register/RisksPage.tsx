@@ -34,7 +34,16 @@ function RiskList({ workspace }: { workspace: Workspace }) {
   const [params, setParams] = useSearchParams();
   const [creating, setCreating] = useState(false);
   const query = new URLSearchParams();
-  for (const key of ["q", "status", "treatment", "include_archived", "sort", "direction"]) {
+  for (const key of [
+    "q",
+    "status",
+    "treatment",
+    "include_archived",
+    "sort",
+    "direction",
+    "reduction",
+    "acceptance",
+  ]) {
     const value = params.get(key);
     if (value) query.set(key, value);
   }

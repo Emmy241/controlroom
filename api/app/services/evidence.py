@@ -30,6 +30,7 @@ from app.models import (
     Evidence,
     EvidenceVerification,
     EvidenceVersion,
+    RemediationEvidence,
     TestEvidence,
     User,
     VerificationResult,
@@ -514,6 +515,16 @@ def _deletion_impact(db: DbSession, evidence: Evidence) -> DeletionImpact:
         .join(EvidenceVersion, EvidenceVersion.id == TestEvidence.evidence_version_id)
         .where(EvidenceVersion.evidence_id == evidence.id)
     )
+    validation = db.scalar(
+        select(func.count(func.distinct(RemediationEvidence.evidence_version_id)))
+        .join(EvidenceVersion, EvidenceVersion.id == RemediationEvidence.evidence_version_id)
+        .where(EvidenceVersion.evidence_id == evidence.id)
+    )
+    if validation:
+        blocking.append(
+            f"{int(validation)} version(s) validate closed remediation actions. Validation "
+            "evidence cannot be deleted; upload a new version to supersede it instead."
+        )
     if bound:
         blocking.append(
             f"{int(bound)} version(s) are bound to test records. Evidence that an assessment "

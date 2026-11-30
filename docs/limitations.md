@@ -1,6 +1,16 @@
 # Limitations
 
-Updated every milestone. At M5:
+Updated every milestone. At M6:
+
+* **No notifications.** Nothing tells an approver about a waiting request or an owner about an overdue action. Both show on the risk and remediation pages (no scheduler, ADR-001).
+* **Expiry and supersession are derived, not events.** An acceptance becomes `expired` or `superseded` the moment it is read after the date passes or the residual is re-rated. No audit row is written at that moment; the reads explain it.
+* **One nominated approver per request.** If they leave or lose the owner role, the request cannot be decided; request again with another approver.
+* **The acceptance maximum is a workspace setting** (`acceptance_max_days`, default 365) with no settings screen yet.
+* **Requests cannot be withdrawn.** A request stays open until its approver decides it; a rejected request can be followed by a new one.
+* **Remediation links to risks and controls only.** Links to imported findings arrive with imports (M8).
+* **A closed action cannot be reopened.** If a fix regresses, open a new action.
+
+At M5:
 
 * **Test records cannot be corrected.** They are append-only from the moment they are recorded, so a mistaken record stays: the conclusion has to account for it, or a new assessment is started. Concluded assessments never change.
 * **Integrity is re-checked at set moments, not continuously.** Bound files are re-hashed when a test is recorded, at conclusion and whenever someone presses "Verify checksum" (no scheduler, ADR-001). A file swapped on disk later is flagged on the next verification.

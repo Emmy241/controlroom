@@ -56,6 +56,10 @@ const RISK = {
   owner: ALICE,
   archived_at: null,
   ...STAMP,
+  acceptance: { state: "none", ref: null, expires_on: null },
+  acceptances: [],
+  remediation: [],
+  acceptance_max_days: 365,
 };
 const ASSET = {
   id: "a1",
@@ -314,6 +318,7 @@ describe("controls", () => {
         mapping_disclaimer: DISCLAIMER,
         risks: [],
         assessments: [],
+        remediation: [],
         effectiveness_note: "Effectiveness is derived from concluded assessments.",
       },
     });

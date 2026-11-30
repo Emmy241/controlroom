@@ -14,6 +14,7 @@ import {
 import { useResource } from "../../api/useResource";
 import { EffectivenessBadge } from "../assessments/badges";
 import { RiskRatings } from "../matrix/RiskRatings";
+import { RemediationList, RiskAcceptances } from "../remediation/RiskGovernance";
 import { Button } from "../../components/Button";
 import { ErrorState, LoadingRows } from "../../components/States";
 import { TextField } from "../../components/TextField";
@@ -139,6 +140,12 @@ function RiskDetailView({ workspace, id }: { workspace: Workspace; id: string })
         risk={r}
         editable={editable && !r.archived_at}
         onChange={refresh}
+      />
+      <RiskAcceptances workspace={workspace} risk={r} onChange={refresh} />
+      <RemediationList
+        items={r.remediation}
+        newLink={`/remediation?risk=${r.id}`}
+        editable={editable && !r.archived_at}
       />
       <History workspace={workspace} riskId={r.id} version={historyVersion} />
     </article>

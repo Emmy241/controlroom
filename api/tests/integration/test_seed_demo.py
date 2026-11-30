@@ -29,6 +29,7 @@ from app.models import (
     WorkspaceRole,
 )
 from app.seed.assessments import EXPECTED, TITLES
+from app.seed.remediation import EXPECTED_ACCEPTANCES
 from app.services import evidence as evidence_service
 from app.services import matrix as matrix_service
 from tests.integration.conftest import World
@@ -166,8 +167,8 @@ def test_seed_is_idempotent_and_builds_a_consistent_register(
             "application/json",
         }
         # 3 from the evidence seed, then the assessment seed re-verifies every bound file: once
-        # per binding (9) and once per concluded assessment (5).
-        assert _count(db, EvidenceVerification, northwind.id) == 17
+        # per binding (9) and once per concluded assessment (5); remediation validation adds 1.
+        assert _count(db, EvidenceVerification, northwind.id) == 18
         assert _count(db, Evidence, contoso.id) == 0
 
 
@@ -210,3 +211,35 @@ def test_seeded_assessments_cover_every_state_and_the_api_agrees(
                 linked["effectiveness"]["label"]
                 == dict((TITLES[k], v[2]) for k, v in EXPECTED.items())[linked["title"]]
             )
+
+
+def test_seeded_remediation_and_acceptances(
+    world: World, evidence_store: LocalFsEvidenceStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """PLAN §4: remediation actions open, overdue and closed with validation; acceptances
+    expired, active and requested, all decided by an owner who is neither requester nor
+    risk owner."""
+    with world.database.session_factory() as db:
+        assert seed_demo_cmd(db, evidence_store) == 0
+        assert "Seeded Northwind remediation" in capsys.readouterr().out
+        northwind = db.scalar(select(Workspace).where(Workspace.slug == "northwind"))
+        assert northwind is not None
+    auditor = world.user("seedauditor")
+    world.add_member(northwind, auditor, WorkspaceRole.VIEWER)
+    viewer = world.login(auditor)
+    base = f"/api/workspaces/{northwind.id}"
+    actions = viewer.get(f"{base}/remediation").json()["items"]
+    assert sorted((a["status"], a["overdue"]) for a in actions) == [
+        ("closed", False),
+        ("in_progress", True),
+        ("open", False),
+    ]
+    closed = next(a for a in actions if a["status"] == "closed")
+    detail = viewer.get(f"{base}/remediation/{closed['id']}").json()
+    assert len(detail["validation_evidence"]) == 1
+    assert detail["validated_by"] != detail["owner"]["user_id"]
+    states = {a["risk"]["title"]: a["state"] for a in viewer.get(f"{base}/acceptances").json()}
+    assert states == EXPECTED_ACCEPTANCES
+    risks = viewer.get(f"{base}/risks").json()["items"]
+    accepted = {r["title"] for r in risks if r["acceptance"]["state"] == "active"}
+    assert accepted == {"Card processor outage stops payments"}

@@ -136,6 +136,10 @@ class Workspace(Base):
     assessment_validity_months: Mapped[int] = mapped_column(
         SmallInteger, nullable=False, default=12, server_default=text("12")
     )
+    # An approved risk acceptance may run at most this many days (M6).
+    acceptance_max_days: Mapped[int] = mapped_column(
+        SmallInteger, nullable=False, default=365, server_default=text("365")
+    )
     # The active risk matrix version (ADR-006). Versions themselves are immutable.
     active_matrix_version_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("matrix_versions.id", ondelete="SET NULL", use_alter=True)
@@ -756,4 +760,119 @@ class TestEvidence(Base):
             ondelete="CASCADE",  # refused by trigger unless the test or workspace is going
         ),
         UniqueConstraint("test_record_id", "evidence_version_id", name="uq_test_evidence_pair"),
+    )
+
+
+# --- Remediation and risk acceptance (M6) ---------------------------------------------------
+
+
+class RemediationStatus(StrEnum):
+    OPEN = "open"
+    IN_PROGRESS = "in_progress"
+    READY_FOR_VALIDATION = "ready_for_validation"
+    CLOSED = "closed"  # only through validation, by someone other than the action owner
+    CANCELLED = "cancelled"
+
+
+class RemediationAction(Base):
+    """Linked to a risk and/or a control (external findings join in M8). Overdue is derived
+    at read time from `due_date` in the workspace timezone, never stored."""
+
+    __tablename__ = "remediation_actions"
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    workspace_id: Mapped[uuid.UUID] = mapped_column(nullable=False, index=True)
+    ref: Mapped[str] = mapped_column(String(12), nullable=False)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    description: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    risk_id: Mapped[uuid.UUID | None] = mapped_column(index=True)
+    control_id: Mapped[uuid.UUID | None] = mapped_column(index=True)
+    owner_user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), nullable=False)
+    due_date: Mapped[date] = mapped_column(Date, nullable=False)
+    status: Mapped[str] = mapped_column(String(24), nullable=False)
+    validated_by: Mapped[uuid.UUID | None] = mapped_column()
+    validated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    validation_note: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[uuid.UUID | None] = mapped_column()
+    created_at: Mapped[datetime] = _created_at()
+    updated_at: Mapped[datetime] = _created_at()
+
+    owner: Mapped[User] = relationship(lazy="joined")
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["workspace_id", "risk_id"], ["risks.workspace_id", "risks.id"], ondelete="CASCADE"
+        ),
+        ForeignKeyConstraint(
+            ["workspace_id", "control_id"],
+            ["controls.workspace_id", "controls.id"],
+            ondelete="CASCADE",
+        ),
+        UniqueConstraint("workspace_id", "id", name="uq_remediation_actions_workspace_id_id"),
+        UniqueConstraint("workspace_id", "ref", name="uq_remediation_actions_ref"),
+    )
+
+
+class RemediationEvidence(Base):
+    """Validation evidence: append-only, bound with the version hash at validation."""
+
+    __tablename__ = "remediation_validation_evidence"
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    workspace_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
+    remediation_id: Mapped[uuid.UUID] = mapped_column(nullable=False, index=True)
+    evidence_version_id: Mapped[uuid.UUID] = mapped_column(nullable=False, index=True)
+    sha256_at_binding: Mapped[str | None] = mapped_column(String(64))
+    bound_at: Mapped[datetime] = _created_at()
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["workspace_id", "remediation_id"],
+            ["remediation_actions.workspace_id", "remediation_actions.id"],
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["workspace_id", "evidence_version_id"],
+            ["evidence_versions.workspace_id", "evidence_versions.id"],
+            ondelete="CASCADE",  # refused by trigger unless the action or workspace is going
+        ),
+        UniqueConstraint("remediation_id", "evidence_version_id", name="uq_remediation_evidence"),
+    )
+
+
+class AcceptanceStatus(StrEnum):
+    """Stored states. `expired` and `superseded` are derived at read time (ADR-001)."""
+
+    REQUESTED = "requested"
+    APPROVED = "approved"
+    REJECTED = "rejected"
+    REVOKED = "revoked"
+
+
+class RiskAcceptance(Base):
+    __tablename__ = "risk_acceptances"
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    workspace_id: Mapped[uuid.UUID] = mapped_column(nullable=False, index=True)
+    ref: Mapped[str] = mapped_column(String(12), nullable=False)
+    risk_id: Mapped[uuid.UUID] = mapped_column(nullable=False, index=True)
+    requested_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), nullable=False)
+    approver_user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), nullable=False)
+    rationale: Mapped[str] = mapped_column(Text, nullable=False)
+    expires_on: Mapped[date] = mapped_column(Date, nullable=False)
+    status: Mapped[str] = mapped_column(String(10), nullable=False)
+    bound_residual_rating_id: Mapped[uuid.UUID | None] = mapped_column()
+    decided_by: Mapped[uuid.UUID | None] = mapped_column()
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    decision_note: Mapped[str | None] = mapped_column(Text)
+    revoked_by: Mapped[uuid.UUID | None] = mapped_column()
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    revoke_note: Mapped[str | None] = mapped_column(Text)
+    requested_at: Mapped[datetime] = _created_at()
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["workspace_id", "risk_id"], ["risks.workspace_id", "risks.id"], ondelete="CASCADE"
+        ),
+        UniqueConstraint("workspace_id", "ref", name="uq_risk_acceptances_ref"),
     )

@@ -2,6 +2,7 @@ import { useId, useState, type FormEvent } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { api, type Page, type Risk, type RiskDetail, type Workspace } from "../../api/client";
 import { useResource } from "../../api/useResource";
+import { AcceptanceBadge } from "../remediation/badges";
 import { Button } from "../../components/Button";
 import { EmptyState, ErrorState, LoadingRows } from "../../components/States";
 import { TextField } from "../../components/TextField";
@@ -175,7 +176,14 @@ function RiskList({ workspace }: { workspace: Workspace }) {
                     <td className="px-3 py-2">
                       {r.residual_band ?? <span className="text-muted">Not rated</span>}
                     </td>
-                    <td className="px-3 py-2">{label("riskStatus", r.status)}</td>
+                    <td className="px-3 py-2">
+                      {label("riskStatus", r.status)}
+                      {r.acceptance.state !== "none" && (
+                        <div className="mt-1">
+                          <AcceptanceBadge state={r.acceptance.state} />
+                        </div>
+                      )}
+                    </td>
                     <td className="px-3 py-2">{label("treatment", r.treatment)}</td>
                     <td className="px-3 py-2">{r.review_date}</td>
                     <td className="px-3 py-2">

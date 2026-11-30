@@ -283,12 +283,17 @@ export interface Risk extends RegisterEntity {
   review_date: string;
   inherent_band: string | null;
   residual_band: string | null;
+  /** Derived: only `active` means the risk is accepted. */
+  acceptance: AcceptanceSummary;
 }
 
 export interface RiskDetail extends Risk {
   assets: AssetBrief[];
   controls: (ControlBrief & { note: string; effectiveness: Effectiveness })[];
   ratings: RatingsSummary;
+  acceptances: Acceptance[];
+  remediation: Remediation[];
+  acceptance_max_days: number;
 }
 
 export interface RiskHistoryEntry {
@@ -331,6 +336,7 @@ export interface ControlDetail extends Control {
   risks: RiskBrief[];
   assessments: AssessmentBrief[];
   effectiveness_note: string;
+  remediation: Remediation[];
 }
 
 // --- Risk matrix and ratings (M3) ----------------------------------------------------------
@@ -556,4 +562,77 @@ export interface Violation {
   kind: TestKind;
   code: string;
   message: string;
+}
+
+// --- Remediation and risk acceptance (M6) --------------------------------------------------
+
+export type RemediationStatus =
+  "open" | "in_progress" | "ready_for_validation" | "closed" | "cancelled";
+
+export interface Remediation {
+  id: string;
+  ref: string;
+  title: string;
+  description: string;
+  risk: RiskBrief | null;
+  control: ControlBrief | null;
+  owner: Owner;
+  due_date: string;
+  status: RemediationStatus;
+  /** Derived by the server in the workspace's timezone. */
+  overdue: boolean;
+  days_overdue: number;
+  validated_by: string | null;
+  validated_at: string | null;
+  allowed_moves: RemediationStatus[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ValidationEvidence {
+  evidence_id: string;
+  evidence_ref: string;
+  evidence_title: string;
+  version_id: string;
+  version_no: number;
+  has_file: boolean;
+  sha256_at_binding: string | null;
+  integrity: Integrity;
+}
+
+export interface RemediationDetail extends Remediation {
+  validation_note: string | null;
+  validation_evidence: ValidationEvidence[];
+  caller_is_owner: boolean;
+  timezone: string;
+}
+
+export type AcceptanceState =
+  "requested" | "active" | "rejected" | "revoked" | "superseded" | "expired";
+
+export interface AcceptanceSummary {
+  state: AcceptanceState | "none";
+  ref: string | null;
+  expires_on: string | null;
+}
+
+export interface Acceptance {
+  id: string;
+  ref: string;
+  risk: RiskBrief;
+  requested_by: Owner;
+  approver: Owner;
+  rationale: string;
+  expires_on: string;
+  status: "requested" | "approved" | "rejected" | "revoked";
+  /** Derived: adds `active`, `expired` (past its expiry) and `superseded` (re-rated). */
+  state: AcceptanceState;
+  bound_band: string | null;
+  decided_at: string | null;
+  decision_note: string | null;
+  revoked_at: string | null;
+  revoke_note: string | null;
+  requested_at: string;
+  can_decide: boolean;
+  can_revoke: boolean;
 }

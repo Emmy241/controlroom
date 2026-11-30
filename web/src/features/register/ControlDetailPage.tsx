@@ -5,6 +5,7 @@ import { useResource } from "../../api/useResource";
 import { Button } from "../../components/Button";
 import { ErrorState, LoadingRows } from "../../components/States";
 import { canAssess } from "../assessments/AssessmentsPage";
+import { RemediationList } from "../remediation/RiskGovernance";
 import {
   AssessmentState,
   CONCLUSIONS,
@@ -161,6 +162,11 @@ function ControlDetailView({ workspace, id }: { workspace: Workspace; id: string
           </Link>
         )}
       </Section>
+      <RemediationList
+        items={c.remediation}
+        newLink={`/remediation?control=${c.id}`}
+        editable={editable && !c.archived_at}
+      />
       <Section id="control-risks" title={`Risks (${c.risks.length})`}>
         {c.risks.length === 0 ? (
           <p className="text-sm text-muted">No risk is linked to this control yet.</p>

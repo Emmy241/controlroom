@@ -307,6 +307,75 @@ ROUTES = [
         200,
         {"design_conclusion": "not_tested", "operating_conclusion": "not_tested"},
     ),
+    # --- M6: remediation and risk acceptance ---
+    Route("GET", "/api/workspaces/{t}/remediation", Permission.WORKSPACE_READ, 200),
+    Route(
+        "POST",
+        "/api/workspaces/{t}/remediation",
+        Permission.RECORDS_EDIT,
+        201,
+        {
+            "title": "Matrix action",
+            "risk_id": "{r}",
+            "owner_user_id": "{o}",
+            "due_date": "2027-01-31",
+        },
+    ),
+    Route("GET", "/api/workspaces/{t}/remediation/{rm}", Permission.WORKSPACE_READ, 200),
+    Route(
+        "PATCH",
+        "/api/workspaces/{t}/remediation/{rm}",
+        Permission.RECORDS_EDIT,
+        200,
+        {"title": "Matrix action renamed"},
+    ),
+    Route(
+        "POST",
+        "/api/workspaces/{t}/remediation/{rm}/status",
+        Permission.RECORDS_EDIT,
+        200,
+        {"status": "in_progress"},
+    ),
+    # Owned by the viewer `target`, so no caller validates their own action.
+    Route(
+        "POST",
+        "/api/workspaces/{t}/remediation/{rmv}/validate",
+        Permission.ASSURANCE_PERFORM,
+        200,
+        {
+            "evidence_version_ids": ["{ev}"],
+            "validation_note": "Matrix validation note, long enough.",
+        },
+    ),
+    Route("GET", "/api/workspaces/{t}/acceptances", Permission.WORKSPACE_READ, 200),
+    Route("GET", "/api/workspaces/{t}/risks/{ra}/acceptances", Permission.WORKSPACE_READ, 200),
+    # Risk ra2 belongs to `target` and has no open request; the second owner is nominated.
+    Route(
+        "POST",
+        "/api/workspaces/{t}/risks/{ra2}/acceptances",
+        Permission.RECORDS_EDIT,
+        201,
+        {
+            "rationale": "Matrix acceptance rationale, long enough.",
+            "expires_on": "2027-03-31",
+            "approver_user_id": "{ap}",
+        },
+    ),
+    # The open request on ra nominates the owner caller (requested by the second owner).
+    Route(
+        "POST",
+        "/api/workspaces/{t}/risks/{ra}/acceptances/{acc}/decision",
+        Permission.GOVERNANCE_DECIDE,
+        200,
+        {"decision": "approve"},
+    ),
+    Route(
+        "POST",
+        "/api/workspaces/{t}/risks/{ra3}/acceptances/{acc3}/revoke",
+        Permission.GOVERNANCE_DECIDE,
+        200,
+        {"note": "Matrix revocation note."},
+    ),
 ]
 
 # Placeholder -> OpenAPI path parameter (for the route-coverage guard).
@@ -325,6 +394,13 @@ PLACEHOLDERS = {
     "{ev}": "{version_id}",
     "{erv}": "{version_id}",
     "{asm}": "{assessment_id}",
+    "{rm}": "{action_id}",
+    "{rmv}": "{action_id}",
+    "{ra}": "{risk_id}",
+    "{ra2}": "{risk_id}",
+    "{ra3}": "{risk_id}",
+    "{acc}": "{acceptance_id}",
+    "{acc3}": "{acceptance_id}",
 }
 # DELETE /risks/{r}/assets/{a3} names its second parameter asset_id, not to_asset_id.
 PARAM_OVERRIDES = {
@@ -342,6 +418,8 @@ SNAPSHOT_SUFFIXES = (
     "/matrix/versions",
     "/evidence",
     "/assessments",
+    "/remediation",
+    "/acceptances",
 )
 MEMBER_ROLES = [role.value for role in WorkspaceRole]
 CALLERS = ["anonymous", "outsider", "other_workspace_owner", *MEMBER_ROLES]
@@ -371,6 +449,11 @@ def scenario(world: World) -> Scenario:
     world.workspace("globex", other_owner.user)
     ids = _register_fixture(members["owner"], str(workspace.id))
     ids["asm"] = _assessment_fixture(members["owner"], str(workspace.id), str(target.id))
+    approver = world.actor("approver")
+    world.add_member(workspace, approver.user, WorkspaceRole.OWNER)
+    ids.update(
+        _governance_fixture(members["owner"], approver, str(workspace.id), str(target.id), ids)
+    )
     return Scenario(members, outsider, other_owner, str(workspace.id), str(target.id), world, ids)
 
 
@@ -508,6 +591,102 @@ def _assessment_fixture(owner: Actor, workspace_id: str, control_owner_id: str) 
     )
     assert created.status_code == 201, created.text
     return str(created.json()["id"])
+
+
+def _governance_fixture(
+    owner: Actor, approver: Actor, workspace_id: str, target_id: str, ids: dict[str, str]
+) -> dict[str, str]:
+    """Actions rm (open) and rmv (ready for validation, owned by `target`); rated risks ra,
+    ra2 and ra3 owned by `target`; an open request acc on ra by the second owner nominating
+    the owner caller; an approved acceptance acc3 on ra3."""
+    base = f"/api/workspaces/{workspace_id}"
+
+    def ok(resp: httpx.Response) -> dict[str, Any]:
+        assert resp.status_code in (200, 201), resp.text
+        body: dict[str, Any] = resp.json()
+        return body
+
+    def action(owner_id: str) -> str:
+        return str(
+            ok(
+                owner.post(
+                    f"{base}/remediation",
+                    json={
+                        "title": "Fixture action",
+                        "risk_id": ids["r"],
+                        "owner_user_id": owner_id,
+                        "due_date": "2027-01-31",
+                    },
+                )
+            )["id"]
+        )
+
+    def risk() -> str:
+        rid = str(
+            ok(
+                owner.post(
+                    f"{base}/risks",
+                    json={
+                        "title": "Accepted risk",
+                        "scenario": "s",
+                        "threat": "t",
+                        "vulnerability": "v",
+                        "impact_description": "i",
+                        "owner_user_id": target_id,
+                        "treatment": "accept",
+                        "review_date": "2027-06-30",
+                    },
+                )
+            )["id"]
+        )
+        for kind in ("inherent", "residual"):
+            ok(
+                owner.post(
+                    f"{base}/risks/{rid}/ratings",
+                    json={
+                        "kind": kind,
+                        "likelihood": 3,
+                        "impact": 3,
+                        "rationale": "Fixture rating rationale.",
+                    },
+                )
+            )
+        return rid
+
+    def request(risk_id: str, by: Actor, nominee: Actor) -> str:
+        return str(
+            ok(
+                by.post(
+                    f"{base}/risks/{risk_id}/acceptances",
+                    json={
+                        "rationale": "Fixture acceptance rationale, long enough.",
+                        "expires_on": "2027-03-31",
+                        "approver_user_id": str(nominee.user.id),
+                    },
+                )
+            )["id"]
+        )
+
+    rm, rmv = action(ids["o"]), action(target_id)
+    ok(owner.post(f"{base}/remediation/{rmv}/status", json={"status": "ready_for_validation"}))
+    ra, ra2, ra3 = risk(), risk(), risk()
+    acc = request(ra, approver, owner)
+    acc3 = request(ra3, owner, approver)
+    ok(
+        approver.post(
+            f"{base}/risks/{ra3}/acceptances/{acc3}/decision", json={"decision": "approve"}
+        )
+    )
+    return {
+        "rm": rm,
+        "rmv": rmv,
+        "ra": ra,
+        "ra2": ra2,
+        "ra3": ra3,
+        "acc": acc,
+        "acc3": acc3,
+        "ap": str(approver.user.id),
+    }
 
 
 def _fill(value: Any, ids: dict[str, str]) -> Any:

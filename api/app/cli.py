@@ -31,6 +31,7 @@ from app.security.passwords import PasswordPolicyError
 from app.seed.assessments import seed_assessments
 from app.seed.evidence import seed_evidence
 from app.seed.register import seed_register
+from app.seed.remediation import seed_remediation
 from app.services import auth as auth_service
 from app.services import workspaces as workspace_service
 
@@ -160,6 +161,15 @@ def seed_demo_cmd(db: DbSession, store: EvidenceStore) -> int:
         db, northwind, store, assessor=created["dana@demo.controlroom.local"]
     ):
         print("Seeded Northwind assessments: one control in every effectiveness state.")
+    if northwind is not None and seed_remediation(
+        db,
+        northwind,
+        store,
+        owner=created["sam@demo.controlroom.local"],
+        validator=created["dana@demo.controlroom.local"],
+        approver=created["alice@demo.controlroom.local"],
+    ):
+        print("Seeded Northwind remediation and risk acceptances (open, overdue, expired).")
     print("Only Erin belongs to both workspaces, with a different role in each.")
     return 0
 

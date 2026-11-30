@@ -16,6 +16,8 @@ import { ControlDetailPage } from "../features/register/ControlDetailPage";
 import { ControlsPage } from "../features/register/ControlsPage";
 import { RiskDetailPage } from "../features/register/RiskDetailPage";
 import { RisksPage } from "../features/register/RisksPage";
+import { RemediationDetailPage } from "../features/remediation/RemediationDetailPage";
+import { RemediationPage } from "../features/remediation/RemediationPage";
 import { SettingsPage } from "../features/settings/SettingsPage";
 import { WorkspaceProvider, useWorkspace } from "../features/workspaces/WorkspaceProvider";
 import { NAV_ITEMS } from "./navigation";
@@ -52,6 +54,7 @@ function crumbFor(pathname: string): string {
   if (pathname.startsWith("/controls")) return "Controls";
   if (pathname.startsWith("/evidence")) return "Evidence";
   if (pathname.startsWith("/assessments")) return "Assessments";
+  if (pathname.startsWith("/remediation")) return "Remediation";
   if (pathname === "/") return "Overview";
   return "Not found";
 }
@@ -192,6 +195,8 @@ function Shell() {
             <Route path="/controls/:controlId" element={<ControlDetailPage />} />
             <Route path="/assessments" element={<AssessmentsPage />} />
             <Route path="/assessments/:assessmentId" element={<AssessmentDetailPage />} />
+            <Route path="/remediation" element={<RemediationPage />} />
+            <Route path="/remediation/:actionId" element={<RemediationDetailPage />} />
             <Route path="/evidence" element={<EvidencePage />} />
             <Route path="/evidence/:evidenceId" element={<EvidenceDetailPage />} />
             <Route path="/settings" element={<SettingsPage />} />

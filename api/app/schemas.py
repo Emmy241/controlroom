@@ -290,6 +290,10 @@ class RiskOut(BaseModel):
     # Current bands (latest rating of each kind); null until rated.
     inherent_band: str | None = None
     residual_band: str | None = None
+    # Derived (M6): only an `active` acceptance means the risk is accepted.
+    acceptance: AcceptanceSummaryOut = Field(
+        default_factory=lambda: AcceptanceSummaryOut(state="none")
+    )
 
 
 class LinkedControlOut(ControlBrief):
@@ -301,6 +305,9 @@ class RiskDetailOut(RiskOut):
     assets: list[AssetBrief]
     controls: list[LinkedControlOut]
     ratings: RatingsSummaryOut
+    acceptances: list[AcceptanceOut] = Field(default_factory=list)
+    remediation: list[RemediationOut] = Field(default_factory=list)
+    acceptance_max_days: int = 365
 
 
 class RiskAssetLink(StrictModel):
@@ -381,6 +388,7 @@ class ControlDetailOut(ControlOut):
     risks: list[RiskBrief]
     assessments: list[AssessmentBrief]
     effectiveness_note: str = EFFECTIVENESS_NOTE
+    remediation: list[RemediationOut] = Field(default_factory=list)
 
 
 class MappingAdd(StrictModel):
@@ -741,3 +749,134 @@ class AssessmentDetailOut(AssessmentOut):
     eligibility: dict[str, dict[str, list[str]]] | None
     caller_is_control_owner: bool
     effectiveness_note: str = EFFECTIVENESS_NOTE
+
+
+# --- Remediation and risk acceptance (M6) ---------------------------------------------------
+
+RemediationStatusValue = Literal[
+    "open", "in_progress", "ready_for_validation", "closed", "cancelled"
+]
+AcceptanceStateValue = Literal[
+    "requested", "active", "rejected", "revoked", "superseded", "expired"
+]
+
+
+class RemediationCreate(StrictModel):
+    title: Title
+    description: OptionalText = ""
+    risk_id: uuid.UUID | None = None
+    control_id: uuid.UUID | None = None
+    owner_user_id: uuid.UUID
+    due_date: date
+
+    @model_validator(mode="after")
+    def _linked(self) -> RemediationCreate:
+        if self.risk_id is None and self.control_id is None:
+            raise ValueError("link the action to a risk, a control or both")
+        return self
+
+
+class RemediationUpdate(_Patch):
+    title: Title | None = None
+    description: OptionalText | None = None
+    owner_user_id: uuid.UUID | None = None
+    due_date: date | None = None
+
+
+class RemediationStatusChange(StrictModel):
+    """A plain status change. `closed` is not one: closing is validation."""
+
+    status: Literal["open", "in_progress", "ready_for_validation", "cancelled"]
+
+
+class RemediationValidation(StrictModel):
+    evidence_version_ids: list[uuid.UUID] = Field(min_length=1, max_length=20)
+    validation_note: Note
+
+    @model_validator(mode="after")
+    def _unique(self) -> RemediationValidation:
+        if len(set(self.evidence_version_ids)) != len(self.evidence_version_ids):
+            raise ValueError("evidence_version_ids must be unique")
+        return self
+
+
+class ValidationEvidenceOut(BaseModel):
+    evidence_id: uuid.UUID
+    evidence_ref: str
+    evidence_title: str
+    version_id: uuid.UUID
+    version_no: int
+    has_file: bool
+    sha256_at_binding: str | None
+    integrity: IntegrityState
+
+
+class RemediationOut(BaseModel):
+    id: uuid.UUID
+    ref: str
+    title: str
+    description: str
+    risk: RiskBrief | None
+    control: ControlBrief | None
+    owner: OwnerOut
+    due_date: date
+    status: RemediationStatusValue
+    overdue: bool  # derived in the workspace's timezone
+    days_overdue: int
+    validated_by: uuid.UUID | None
+    validated_at: datetime | None
+    allowed_moves: list[str]
+    created_at: datetime
+    updated_at: datetime
+
+
+class RemediationDetailOut(RemediationOut):
+    validation_note: str | None
+    validation_evidence: list[ValidationEvidenceOut]
+    caller_is_owner: bool
+    timezone: str
+
+
+class AcceptanceCreate(StrictModel):
+    """Every field is required: an acceptance needs an approver, a rationale and an expiry."""
+
+    rationale: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=20, max_length=4000)
+    ]
+    expires_on: date
+    approver_user_id: uuid.UUID
+
+
+class AcceptanceDecision(StrictModel):
+    decision: Literal["approve", "reject"]
+    note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=4000)] | None = None
+
+
+class AcceptanceRevocation(StrictModel):
+    note: Annotated[str, StringConstraints(strip_whitespace=True, min_length=10, max_length=4000)]
+
+
+class AcceptanceSummaryOut(BaseModel):
+    state: Literal["none", "requested", "active", "rejected", "revoked", "superseded", "expired"]
+    ref: str | None = None
+    expires_on: date | None = None
+
+
+class AcceptanceOut(BaseModel):
+    id: uuid.UUID
+    ref: str
+    risk: RiskBrief
+    requested_by: OwnerOut
+    approver: OwnerOut
+    rationale: str
+    expires_on: date
+    status: Literal["requested", "approved", "rejected", "revoked"]  # stored
+    state: AcceptanceStateValue  # derived: adds `active`, `expired` and `superseded`
+    bound_band: str | None  # the residual band the approval accepted
+    decided_at: datetime | None
+    decision_note: str | None
+    revoked_at: datetime | None
+    revoke_note: str | None
+    requested_at: datetime
+    can_decide: bool  # the caller is the eligible, nominated approver
+    can_revoke: bool

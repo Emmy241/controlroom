@@ -29,6 +29,7 @@ APPEND_ONLY_TABLES = (
     "evidence_verifications",
     "test_records",
     "test_evidence",
+    "remediation_validation_evidence",
 )
 READ_ONLY_TABLES = ("alembic_version", "framework_refs")
 

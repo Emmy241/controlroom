@@ -337,7 +337,7 @@ When AgentGuard or CloudScope ship, each adds `export?format=finding-exchange-v1
 
 ```
 controlroom/
-├─ CLAUDE.md  SPEC.md  CLAUDE_CODE_PROMPT.md  PLAN.md  README.md
+├─ SPEC.md  PLAN.md  README.md
 ├─ docs/  (shared docs) + threat-model.md, architecture.md, adr/, wireframes.md,
 │         operator-guide.md, limitations.md, case-study.md, acceptance.md
 ├─ contracts/finding-exchange/v1/  schema.json  README.md  fixtures/{valid,invalid}/

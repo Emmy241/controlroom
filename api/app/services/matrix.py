@@ -27,6 +27,7 @@ from app.models import (
     User,
     Workspace,
 )
+from app.services import assessments
 
 
 class NoMatrixError(Exception):
@@ -238,13 +239,18 @@ def version_numbers(db: DbSession, ids: set[uuid.UUID]) -> dict[uuid.UUID, int]:
     return {vid: number for vid, number in rows}
 
 
-def control_states(db: DbSession, risk: Risk) -> list[ControlState]:
-    """Effectiveness of each linked control. Assessments arrive in M5; until then every
-    state is "unknown", never assumed effective."""
-    count = db.scalar(
-        select(func.count()).select_from(RiskControl).where(RiskControl.risk_id == risk.id)
-    )
-    return ["unknown"] * int(count or 0)
+def control_states(db: DbSession, workspace: Workspace, risk: Risk) -> list[ControlState]:
+    """Current derived effectiveness of each linked control (M5, ADR-005). Anything but a
+    current `effective` conclusion fails to support a reduction."""
+    ids = list(db.scalars(select(RiskControl.control_id).where(RiskControl.risk_id == risk.id)))
+    states = assessments.control_effectiveness(db, workspace, ids)
+    mapping: dict[str, ControlState] = {
+        "effective": "effective",
+        "partially_effective": "not_effective",
+        "ineffective": "not_effective",
+        "not_tested": "not_tested",
+    }
+    return [mapping[states[i].state] for i in ids]
 
 
 def reduction(
@@ -261,5 +267,5 @@ def reduction(
     if inherent.band not in bands or residual.band not in bands:
         return "unknown", "A rating uses a band the active matrix no longer has; re-rate."
     return reduction_support(
-        bands.index(inherent.band), bands.index(residual.band), control_states(db, risk)
+        bands.index(inherent.band), bands.index(residual.band), control_states(db, workspace, risk)
     )

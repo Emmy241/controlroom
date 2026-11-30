@@ -30,6 +30,7 @@ from app.models import (
     Evidence,
     EvidenceVerification,
     EvidenceVersion,
+    TestEvidence,
     User,
     VerificationResult,
     Workspace,
@@ -507,8 +508,17 @@ def _deletion_impact(db: DbSession, evidence: Evidence) -> DeletionImpact:
         .join(EvidenceVersion, EvidenceVersion.id == EvidenceVerification.evidence_version_id)
         .where(EvidenceVersion.evidence_id == evidence.id)
     )
-    # M5 adds a blocking reason for versions bound to test records.
     blocking: list[str] = []
+    bound = db.scalar(
+        select(func.count(func.distinct(TestEvidence.evidence_version_id)))
+        .join(EvidenceVersion, EvidenceVersion.id == TestEvidence.evidence_version_id)
+        .where(EvidenceVersion.evidence_id == evidence.id)
+    )
+    if bound:
+        blocking.append(
+            f"{int(bound)} version(s) are bound to test records. Evidence that an assessment "
+            "relied on cannot be deleted; upload a new version to supersede it instead."
+        )
     impact = {
         "evidence": str(evidence.id),
         "ref": evidence.ref,

@@ -1,6 +1,6 @@
 # Architecture
 
-This describes ControlRoom as built so far (M4). The target design is in [PLAN.md](../PLAN.md) §1.
+This describes ControlRoom as built so far (M5). The target design is in [PLAN.md](../PLAN.md) §1.
 
 ## Containers and networks
 
@@ -117,6 +117,19 @@ Preview (`POST …/delete-preview`) returns the impact and an HMAC token bound t
 * **Downloads** are attachments with `nosniff`, `default-src 'none'; sandbox` and a fixed type. Restricted files need `evidence.restricted_read` (assessor, owner), and every download is audited.
 * **Verification** recomputes the hash from storage and appends `match`, `mismatch` or `missing` to `evidence_verifications`. A failed latest result shows "Integrity check failed".
 * **Deletion** follows ADR-007, with the evidence reference as the typed value.
+
+## Assessments and derived effectiveness (M5, ADR-005)
+
+* **An assessment** (`assessments`) covers one control and one period, with an assessor and the status `planned → in_progress → concluded`. Its design and operating conclusions are written once, at conclusion, with rationales. `valid_until` is the period end plus `workspaces.assessment_validity_months` (default 12).
+* **Test records** (`test_records`) are append-only and can only be added while the assessment is open. `test_evidence` binds each one to immutable evidence versions together with the hash they had when bound. Bound files are re-hashed from storage at binding and at conclusion.
+* **Conclusions** are proposals. `domain/effectiveness.py` refuses any the tests do not support (422 with every reason), and `domain/sod.py` refuses the control owner (403, "self-assessment").
+* **Effectiveness is never stored.** `services/assessments.control_effectiveness` derives it at read time:
+  * the latest concluded assessment that is still valid decides;
+  * otherwise the control is `not_tested`, with reason `never_assessed` or `expired`;
+  * a failed integrity check on bound evidence also makes it `not_tested`, with reason `integrity_failed`.
+
+  It appears on controls, on the controls linked to a risk, and in the unsupported-reduction rule.
+* **The database backstop:** CHECKs and guard triggers repeat the rules that fit there. A concluded assessment, its tests and its bindings never change, and bound evidence cannot be deleted.
 
 ## Backend layers (PLAN §1.2)
 

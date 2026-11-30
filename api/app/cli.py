@@ -28,6 +28,7 @@ from app.db_roles import RoleConfigError, provision_app_role
 from app.evidence.store import EvidenceStore, LocalFsEvidenceStore
 from app.models import User, Workspace, WorkspaceRole
 from app.security.passwords import PasswordPolicyError
+from app.seed.assessments import seed_assessments
 from app.seed.evidence import seed_evidence
 from app.seed.register import seed_register
 from app.services import auth as auth_service
@@ -155,6 +156,10 @@ def seed_demo_cmd(db: DbSession, store: EvidenceStore) -> int:
         restricted_owner=created["dana@demo.controlroom.local"],
     ):
         print("Seeded Northwind evidence: current, due soon, expired and restricted (synthetic).")
+    if northwind is not None and seed_assessments(
+        db, northwind, store, assessor=created["dana@demo.controlroom.local"]
+    ):
+        print("Seeded Northwind assessments: one control in every effectiveness state.")
     print("Only Erin belongs to both workspaces, with a different role in each.")
     return 0
 

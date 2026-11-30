@@ -15,7 +15,7 @@ from app.db import Database
 from app.evidence.store import EvidenceStore, LocalFsEvidenceStore
 from app.logging_config import configure_logging
 from app.middleware import RequestContextMiddleware
-from app.routers import auth, evidence, health, matrix, register, workspaces
+from app.routers import assessments, auth, evidence, health, matrix, register, workspaces
 from app.services.auth import LoginLimiter
 
 log = logging.getLogger("controlroom")
@@ -65,5 +65,6 @@ def create_app(
     app.include_router(register.router, prefix=API_PREFIX)
     app.include_router(matrix.router, prefix=API_PREFIX)
     app.include_router(evidence.router, prefix=API_PREFIX)
+    app.include_router(assessments.router, prefix=API_PREFIX)
     app.add_middleware(RequestContextMiddleware)
     return app

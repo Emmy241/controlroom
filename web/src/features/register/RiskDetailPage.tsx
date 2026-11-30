@@ -12,6 +12,7 @@ import {
   type Workspace,
 } from "../../api/client";
 import { useResource } from "../../api/useResource";
+import { EffectivenessBadge } from "../assessments/badges";
 import { RiskRatings } from "../matrix/RiskRatings";
 import { Button } from "../../components/Button";
 import { ErrorState, LoadingRows } from "../../components/States";
@@ -332,8 +333,8 @@ function Links({
                 )}
               </div>
               {c.note && <div className="text-xs text-muted">{c.note}</div>}
-              <div className="text-xs text-muted">
-                Effectiveness: Not tested (assessments arrive in M5)
+              <div className="mt-1">
+                <EffectivenessBadge effectiveness={c.effectiveness} />
               </div>
             </li>
           ))}

@@ -3,6 +3,8 @@ import { NavLink, Route, Routes, useLocation } from "react-router";
 import { Button } from "../components/Button";
 import { DemoBadge, RoleBadge } from "../components/RoleBadge";
 import { EmptyState } from "../components/States";
+import { AssessmentDetailPage } from "../features/assessments/AssessmentDetailPage";
+import { AssessmentsPage } from "../features/assessments/AssessmentsPage";
 import { AuthProvider, useAuth } from "../features/auth/AuthProvider";
 import { LoginPage } from "../features/auth/LoginPage";
 import { EvidenceDetailPage } from "../features/evidence/EvidenceDetailPage";
@@ -49,6 +51,7 @@ function crumbFor(pathname: string): string {
   if (pathname.startsWith("/assets")) return "Assets";
   if (pathname.startsWith("/controls")) return "Controls";
   if (pathname.startsWith("/evidence")) return "Evidence";
+  if (pathname.startsWith("/assessments")) return "Assessments";
   if (pathname === "/") return "Overview";
   return "Not found";
 }
@@ -187,6 +190,8 @@ function Shell() {
             <Route path="/assets/:assetId" element={<AssetDetailPage />} />
             <Route path="/controls" element={<ControlsPage />} />
             <Route path="/controls/:controlId" element={<ControlDetailPage />} />
+            <Route path="/assessments" element={<AssessmentsPage />} />
+            <Route path="/assessments/:assessmentId" element={<AssessmentDetailPage />} />
             <Route path="/evidence" element={<EvidencePage />} />
             <Route path="/evidence/:evidenceId" element={<EvidenceDetailPage />} />
             <Route path="/settings" element={<SettingsPage />} />

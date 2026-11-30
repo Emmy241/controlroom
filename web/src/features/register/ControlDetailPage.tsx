@@ -4,6 +4,13 @@ import { api, type ControlDetail, type FrameworkRef, type Workspace } from "../.
 import { useResource } from "../../api/useResource";
 import { Button } from "../../components/Button";
 import { ErrorState, LoadingRows } from "../../components/States";
+import { canAssess } from "../assessments/AssessmentsPage";
+import {
+  AssessmentState,
+  CONCLUSIONS,
+  ConclusionBadge,
+  EffectivenessBadge,
+} from "../assessments/badges";
 import {
   ArchivedBadge,
   canEdit,
@@ -98,15 +105,62 @@ function ControlDetailView({ workspace, id }: { workspace: Workspace; id: string
         </dd>
         <dt className="text-muted">Effectiveness</dt>
         <dd>
-          Not tested <span className="text-xs text-muted">(derived from assessments, M5)</span>
+          <EffectivenessBadge effectiveness={c.effectiveness} />
+          {c.effectiveness.assessment_ref && (
+            <span className="ml-2 text-xs text-muted">
+              from {c.effectiveness.assessment_ref}
+              {c.effectiveness.valid_until && `, valid until ${c.effectiveness.valid_until}`}
+            </span>
+          )}
+          <span className="mt-1 block text-xs text-muted">
+            Design: {CONCLUSIONS[c.effectiveness.design]} · Operating:{" "}
+            {CONCLUSIONS[c.effectiveness.operating]}
+          </span>
         </dd>
       </dl>
+      <p className="mt-3 rounded-sm border border-info/30 bg-info/5 px-3 py-2 text-xs text-info">
+        <span aria-hidden="true">ⓘ </span>
+        {c.effectiveness_note}
+      </p>
       <Mappings
         workspace={workspace}
         control={c}
         editable={editable && !c.archived_at}
         onChange={reload}
       />
+      <Section id="control-assessments" title={`Assessments (${String(c.assessments.length)})`}>
+        {c.assessments.length === 0 ? (
+          <p className="text-sm text-muted">This control has never been assessed.</p>
+        ) : (
+          <ul className="space-y-1 text-sm">
+            {c.assessments.map((a) => (
+              <li key={a.id} className="flex flex-wrap items-center gap-2">
+                <RefLink
+                  to={`/assessments/${a.id}`}
+                  refId={a.ref}
+                  text={`${a.period_start} – ${a.period_end}`}
+                />
+                <AssessmentState a={a} />
+                {a.status === "concluded" && (
+                  <>
+                    <ConclusionBadge kind="Design" value={a.design_conclusion} />
+                    <ConclusionBadge
+                      kind="Operating"
+                      value={a.operating_conclusion}
+                      withExceptions={a.with_exceptions}
+                    />
+                  </>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+        {canAssess(workspace) && !c.archived_at && (
+          <Link to={`/assessments?control=${c.id}`} className="mt-3 inline-block text-sm underline">
+            New assessment of this control
+          </Link>
+        )}
+      </Section>
       <Section id="control-risks" title={`Risks (${c.risks.length})`}>
         {c.risks.length === 0 ? (
           <p className="text-sm text-muted">No risk is linked to this control yet.</p>

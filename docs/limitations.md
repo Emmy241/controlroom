@@ -1,13 +1,22 @@
 # Limitations
 
-Updated every milestone. At M4:
+Updated every milestone. At M5:
+
+* **Test records cannot be corrected.** They are append-only from the moment they are recorded, so a mistaken record stays: the conclusion has to account for it, or a new assessment is started. Concluded assessments never change.
+* **Integrity is re-checked at set moments, not continuously.** Bound files are re-hashed when a test is recorded, at conclusion and whenever someone presses "Verify checksum" (no scheduler, ADR-001). A file swapped on disk later is flagged on the next verification.
+* **One conclusion pair per assessment.** Design and operating are concluded together, once. There is no reviewer sign-off step and no draft conclusion.
+* **The validity period is a workspace setting** (`assessment_validity_months`, default 12) with no settings screen yet. It is measured from the period end.
+* **Only the control owner is barred from concluding** (separation of duties). The assessor named on an assessment is a record, not a restriction: any assessor or owner other than the control owner may conclude.
+* **Partially effective never supports a reduction.** The unsupported-reduction rule is deliberately strict: only currently `effective` controls support a lower residual band.
+
+At M4:
 
 * **A checksum is integrity support, not authenticity.** A match shows the stored bytes are unchanged since upload. It does not show who produced the file or when: there is no signing and no trusted timestamp. Someone with write access to both the volume and the database could replace a file and its hash together.
-* **Verification runs on request.** There is no scheduler (ADR-001), so files are re-hashed when someone presses "Verify checksum". M5 adds a check when evidence is bound to a test.
+* **Verification runs on request.** There is no scheduler (ADR-001), so files are re-hashed when someone presses "Verify checksum" (and, from M5, when evidence is bound to a test and at conclusion).
 * **No antivirus scanning, preview, OCR or parsing.** Uploads are screened (allowlisted types whose content matches the extension; markup and archives refused) and then stored and served as opaque attachments. DOCX, XLSX and other Office formats are not accepted (PLAN Q5).
 * **One local store.** Files live on a single Docker volume. Back it up together with the database; restoring one without the other leaves files or rows that do not match. There is no S3 backend.
 * **Freshness uses the workspace timezone**, set by the operator CLI (`create-workspace --timezone`). There is no settings screen for it yet.
-* **Deleting evidence removes every version.** Single versions cannot be deleted. Deletion is blocked once a version is bound to a test (M5).
+* **Deleting evidence removes every version.** Single versions cannot be deleted. Deletion is blocked once a version is bound to a test (from M5).
 * **A crash during deletion can leave unreachable files** in the store (the rows are already gone). They are never served, because nothing points at them.
 
 At M3:

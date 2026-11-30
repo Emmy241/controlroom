@@ -2,7 +2,21 @@
 
 A lightweight workspace that connects business assets, risks, controls, assessments, evidence and remediation, so that every assurance claim traces back to records. **A control is not effective merely because a policy document exists.** Effectiveness is derived from completed tests and current evidence, never typed in.
 
-> **Status: M4 (evidence: metadata, private storage, versions, checksum, freshness).**
+> **Status: M5 (assessments, test records and derived effectiveness).**
+> * **Design and operating effectiveness are separate.** Each assessment covers one control and one period. Design and operating are concluded from recorded tests: procedure, population and sample, expected vs observed, exceptions and result. Every test is bound to evidence versions and their checksums.
+> * **Effectiveness is derived, never typed in (ADR-005).** A control is only as effective as its latest current assessment. Never assessed, expired or integrity-failed reads as **Not tested**, in the API, the UI and the unsupported-reduction warning.
+> * **The server refuses conclusions the tests do not support,** and lists the reasons:
+>   * operating effective without design effective;
+>   * no passing test or no bound evidence;
+>   * exceptions without a rationale;
+>   * evidence that had expired when the test was performed;
+>   * a failed integrity check.
+>
+>   The database repeats these rules in CHECKs and triggers.
+> * **Separation of duties:** a control owner cannot conclude their own control's assessment.
+> * **Immutable:** concluded assessments, their test records and evidence bindings never change. Evidence an assessment relied on cannot be deleted.
+>
+> **Earlier, M4 (evidence: metadata, private storage, versions, checksum, freshness).**
 > * **Metadata is required:** source, owner, collected date, review date and a confidentiality label. Freshness (current, due soon, expired) is computed from the review date in the workspace's timezone.
 > * **Uploads are private and screened.** Files are streamed into a store that only the API can reach: a 10 MB cap, PDF, PNG, JPEG, TXT, CSV and JSON whose content must match the extension, markup and archive polyglots refused, and random storage keys.
 > * **Downloads are inert attachments** (`nosniff`, a sandbox CSP). Restricted files are for assessors and owners only, and every download is audited.
@@ -37,7 +51,7 @@ A lightweight workspace that connects business assets, risks, controls, assessme
 > * **Least-privilege database role from day one (ADR-004).** The API connects as a role that owns nothing and cannot change the schema. This is tested and re-checked live in CI.
 > * **Hardened database image:** Postgres 17.11 by digest, patched packages, no `gosu`, runs as `postgres`. Trivy scans every image.
 >
-> Next: assessments (M5), remediation and acceptance (M6), reports (M7), finding import (M8) and release hardening (M9). See [PLAN.md](PLAN.md).
+> Next: remediation and acceptance (M6), reports (M7), finding import (M8) and release hardening (M9). See [PLAN.md](PLAN.md).
 
 ## Quick start
 
@@ -59,7 +73,7 @@ Open <http://127.0.0.1:8080>.
 * **Derived, not declared:** control effectiveness comes from test records and evidence. `Not tested`, stale and expired results never show as effective (ADR-005, M5).
 * **Honest ratings:** an ordinal 5×5 matrix with rationale and append-only history. No multiplied score is presented as a probability (ADR-006).
 * **Evidence you can rely on:** private storage, upload restrictions, SHA-256 at upload, immutable versions and re-verification. The hash supports integrity; it does not prove authenticity (ADR-003, M4).
-* **Separation of duties:** risk acceptance and remediation closure need an approver other than the requester or owner (M6).
+* **Separation of duties:** a control owner cannot conclude their own control's assessment (M5); risk acceptance and remediation closure need an approver other than the requester or owner (M6).
 * **No compliance claims:** framework mappings are indicative only (ADR-009).
 
 ## Documentation
@@ -71,7 +85,9 @@ Open <http://127.0.0.1:8080>.
 * ADRs:
   * [001 No scheduler](docs/adr/001-no-scheduler.md)
   * [002 Sessions and CSRF](docs/adr/002-sessions-and-csrf.md)
+  * [003 Private evidence store](docs/adr/003-private-evidence-store.md)
   * [004 Least-privilege DB role](docs/adr/004-least-privilege-db-role.md)
+  * [005 Derived control effectiveness](docs/adr/005-derived-control-effectiveness.md)
   * [006 Ordinal risk matrix](docs/adr/006-ordinal-risk-matrix.md)
   * [007 Destructive-action protocol](docs/adr/007-destructive-action-protocol.md)
   * [009 Framework catalog licensing](docs/adr/009-framework-catalog-licensing.md)

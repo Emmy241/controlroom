@@ -82,6 +82,7 @@ const DETAIL = {
   can_download_files: true,
   integrity_note: NOTE,
   timezone: "Europe/London",
+  used_by: [],
 };
 
 let routes: Record<string, Handler>;

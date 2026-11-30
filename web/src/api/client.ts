@@ -287,7 +287,7 @@ export interface Risk extends RegisterEntity {
 
 export interface RiskDetail extends Risk {
   assets: AssetBrief[];
-  controls: (ControlBrief & { note: string })[];
+  controls: (ControlBrief & { note: string; effectiveness: Effectiveness })[];
   ratings: RatingsSummary;
 }
 
@@ -307,6 +307,8 @@ export interface Control extends RegisterEntity {
   nature: ControlNature;
   frequency: ControlFrequency;
   status: ControlStatus;
+  /** Derived by the server from concluded assessments (ADR-005); never an input. */
+  effectiveness: Effectiveness;
 }
 
 export interface FrameworkRef {
@@ -327,6 +329,8 @@ export interface ControlDetail extends Control {
   mappings: Mapping[];
   mapping_disclaimer: string;
   risks: RiskBrief[];
+  assessments: AssessmentBrief[];
+  effectiveness_note: string;
 }
 
 // --- Risk matrix and ratings (M3) ----------------------------------------------------------
@@ -434,6 +438,15 @@ export interface EvidenceDetail extends Evidence {
   can_download_files: boolean;
   integrity_note: string;
   timezone: string;
+  used_by: EvidenceUse[];
+}
+
+export interface EvidenceUse {
+  assessment_id: string;
+  assessment_ref: string;
+  assessment_status: AssessmentStatus;
+  test_ref: string;
+  version_no: number;
 }
 
 /** Dry-run result of a deletion (ADR-007). A blocked deletion has reasons and no token. */
@@ -442,4 +455,105 @@ export interface DeletePreview {
   confirm_token: string | null;
   expires_at: string | null;
   confirm_with: string;
+}
+
+// --- Assessments, test records and derived effectiveness (M5) ------------------------------
+
+export type Conclusion = "not_tested" | "ineffective" | "partially_effective" | "effective";
+export type AssessmentStatus = "planned" | "in_progress" | "concluded";
+export type TestKind = "design" | "operating";
+export type TestResult = "pass" | "pass_with_exceptions" | "fail" | "not_performed";
+
+export interface Effectiveness {
+  state: Conclusion;
+  reason:
+    | "never_assessed"
+    | "expired"
+    | "integrity_failed"
+    | "operating_not_tested"
+    | "concluded_not_tested"
+    | null;
+  /** The server's wording; a not-tested control never reads as effective. */
+  label: string;
+  design: Conclusion;
+  operating: Conclusion;
+  with_exceptions: boolean;
+  assessment_ref: string | null;
+  valid_until: string | null;
+}
+
+export interface AssessmentBrief {
+  id: string;
+  ref: string;
+  period_start: string;
+  period_end: string;
+  status: AssessmentStatus;
+  design_conclusion: Conclusion;
+  operating_conclusion: Conclusion;
+  with_exceptions: boolean;
+  valid_until: string | null;
+  expired: boolean;
+  integrity: "ok" | "integrity_failed";
+}
+
+export interface Assessment extends AssessmentBrief {
+  control: ControlBrief;
+  assessor: Owner;
+  concluded_at: string | null;
+  concluded_by: string | null;
+  test_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface BoundEvidence {
+  evidence_id: string;
+  evidence_ref: string;
+  evidence_title: string;
+  version_id: string;
+  version_no: number;
+  has_file: boolean;
+  sha256_at_binding: string | null;
+  freshness: Freshness;
+  expired_at_performance: boolean;
+  integrity: Integrity;
+}
+
+export interface TestRecord {
+  id: string;
+  ref: string;
+  kind: TestKind;
+  procedure: string;
+  population_description: string;
+  population_size: number | null;
+  sample_size: number;
+  sampling_method: string;
+  expected_result: string;
+  observed_result: string;
+  exceptions_count: number;
+  exceptions_detail: string;
+  exception_rationale: string;
+  result: TestResult;
+  performed_by: Owner;
+  performed_at: string;
+  created_at: string;
+  evidence: BoundEvidence[];
+}
+
+export interface AssessmentDetail extends Assessment {
+  design_rationale: string | null;
+  operating_rationale: string | null;
+  control_owner: Owner;
+  tests: TestRecord[];
+  /** While open: per kind and conclusion, the reasons it is not supported (empty = allowed). */
+  eligibility: Record<TestKind, Record<Conclusion, string[]>> | null;
+  caller_is_control_owner: boolean;
+  effectiveness_note: string;
+}
+
+/** A refused conclusion (422): every reason, per kind. */
+export interface Violation {
+  kind: TestKind;
+  code: string;
+  message: string;
 }

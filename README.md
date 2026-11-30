@@ -2,7 +2,14 @@
 
 A lightweight workspace that connects business assets, risks, controls, assessments, evidence and remediation, so that every assurance claim traces back to records. **A control is not effective merely because a policy document exists.** Effectiveness is derived from completed tests and current evidence, never typed in.
 
-> **Status: M5 (assessments, test records and derived effectiveness).**
+> **Status: M6 (remediation and risk acceptance).**
+> * **Remediation actions** have an owner, a due date, a link to a risk and/or a control, and a status flow. **Overdue** is computed in the workspace's timezone.
+> * **Closing an action is validation:** an assessor or owner who is *not* the action owner, a note, and evidence that is unexpired and re-verified against its checksum.
+> * **Risk acceptance needs a rationale, an expiry (at most 365 days by default) and a nominated approver:** an owner who is neither the requester nor the risk owner. Only that approver can decide.
+> * **Approval binds the residual rating.** Re-rating the residual makes the acceptance **superseded**, and passing the expiry makes it **expired**. Either way the risk is no longer accepted. Owners can revoke.
+> * **The database repeats these rules** (CHECKs and guard triggers), and every transition is audited.
+>
+> **Earlier, M5 (assessments, test records and derived effectiveness).**
 > * **Design and operating effectiveness are separate.** Each assessment covers one control and one period. Design and operating are concluded from recorded tests: procedure, population and sample, expected vs observed, exceptions and result. Every test is bound to evidence versions and their checksums.
 > * **Effectiveness is derived, never typed in (ADR-005).** A control is only as effective as its latest current assessment. Never assessed, expired or integrity-failed reads as **Not tested**, in the API, the UI and the unsupported-reduction warning.
 > * **The server refuses conclusions the tests do not support,** and lists the reasons:
@@ -51,7 +58,7 @@ A lightweight workspace that connects business assets, risks, controls, assessme
 > * **Least-privilege database role from day one (ADR-004).** The API connects as a role that owns nothing and cannot change the schema. This is tested and re-checked live in CI.
 > * **Hardened database image:** Postgres 17.11 by digest, patched packages, no `gosu`, runs as `postgres`. Trivy scans every image.
 >
-> Next: remediation and acceptance (M6), reports (M7), finding import (M8) and release hardening (M9). See [PLAN.md](PLAN.md).
+> Next: reports (M7), finding import (M8) and release hardening (M9). See [PLAN.md](PLAN.md).
 
 ## Quick start
 
@@ -73,7 +80,7 @@ Open <http://127.0.0.1:8080>.
 * **Derived, not declared:** control effectiveness comes from test records and evidence. `Not tested`, stale and expired results never show as effective (ADR-005, M5).
 * **Honest ratings:** an ordinal 5×5 matrix with rationale and append-only history. No multiplied score is presented as a probability (ADR-006).
 * **Evidence you can rely on:** private storage, upload restrictions, SHA-256 at upload, immutable versions and re-verification. The hash supports integrity; it does not prove authenticity (ADR-003, M4).
-* **Separation of duties:** a control owner cannot conclude their own control's assessment (M5); risk acceptance and remediation closure need an approver other than the requester or owner (M6).
+* **Separation of duties:** a control owner cannot conclude their own control's assessment (M5); risk acceptance needs an owner other than the requester and the risk owner, and remediation closure a validator other than the action owner (M6).
 * **No compliance claims:** framework mappings are indicative only (ADR-009).
 
 ## Documentation

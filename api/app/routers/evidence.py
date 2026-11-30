@@ -40,7 +40,7 @@ from app.models import (
     SourceKind,
     WorkspaceRole,
 )
-from app.routers.register import _owner
+from app.routers.briefs import owner_out as _owner
 from app.schemas import (
     ConfirmedDeletion,
     DeletePreviewOut,

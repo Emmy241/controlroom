@@ -368,3 +368,142 @@ test("assess a control: record a test bound to evidence, get refused, then concl
   await dialog.getByRole("button", { name: "Remove member" }).click();
   await expect(memberRow).toHaveCount(0);
 });
+
+test("accept a risk with an independent approver, supersede it, validate a remediation", async ({
+  page,
+  browser,
+}) => {
+  const tag = Date.now().toString(36);
+  const day = (offset: number) =>
+    new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+  await signIn(page);
+  const me = ((await page.locator(`[title="${EMAIL}"]`).textContent()) ?? "").trim();
+
+  // A second owner: acceptance needs an approver other than the requester and risk owner.
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
+  const addMember = page.getByRole("form", { name: "Add member" });
+  await addMember.getByLabel(/Member email/).fill(MEMBER_EMAIL);
+  await addMember.getByLabel("Role").selectOption("owner");
+  await addMember.getByRole("button", { name: "Add member" }).click();
+  const memberRow = page.getByRole("row").filter({ hasText: MEMBER_EMAIL });
+  await expect(memberRow).toBeVisible();
+
+  await page.getByRole("link", { name: "Evidence", exact: true }).click();
+  await page.getByRole("button", { name: "New evidence" }).click();
+  const evidenceForm = page.getByRole("form", { name: "New evidence" });
+  await evidenceForm.getByLabel(/^Title/).fill(`Retest report ${tag}`);
+  await evidenceForm.getByLabel(/^Source \(required\)/).fill("API test harness");
+  await evidenceForm.getByLabel(/^Source kind/).selectOption("tool_report");
+  await evidenceForm.getByLabel(/^Owner/).selectOption({ index: 1 });
+  await evidenceForm.getByLabel(/^Confidentiality/).selectOption("internal");
+  await evidenceForm.getByLabel(/^Collected on/).fill(day(0));
+  await evidenceForm.getByLabel(/^Review by/).fill("2030-01-31");
+  await evidenceForm.getByRole("button", { name: "Create evidence" }).click();
+  const addVersion = page.getByRole("form", { name: "Add a version" });
+  await addVersion.getByLabel(/^File/).setInputFiles({
+    name: "retest.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from(`case,result\nexport-${tag},pass\n`),
+  });
+  await addVersion.getByRole("button", { name: "Add version" }).click();
+  await expect(page.getByRole("list", { name: "Evidence versions" })).toContainText("retest.csv");
+
+  await page.getByRole("link", { name: "Risks", exact: true }).click();
+  await page.getByRole("button", { name: "New risk" }).click();
+  const riskForm = page.getByRole("form", { name: "New risk" });
+  await riskForm.getByLabel(/^Title/).fill(`Processor outage ${tag}`);
+  for (const field of ["Scenario", "Threat", "Vulnerability", "Impact"]) {
+    await riskForm.getByLabel(new RegExp(`^${field}`)).fill(`${field} for the M6 journey`);
+  }
+  await selectByText(riskForm.getByLabel(/^Owner/), me);
+  await riskForm.getByLabel(/^Review by/).fill("2027-03-31");
+  await riskForm.getByRole("button", { name: "Create risk" }).click();
+  await expect(
+    page.getByRole("heading", { name: new RegExp(`Processor outage ${tag}`) }),
+  ).toBeVisible();
+  const riskUrl = page.url();
+
+  const ratings = page.getByRole("region", { name: "Ratings" });
+  const rateForm = ratings.getByRole("form", { name: "Add rating" });
+  async function rate(kind: string, likelihood: string) {
+    await rateForm.getByLabel(/^Kind/).selectOption(kind);
+    await rateForm.getByLabel(/^Likelihood/).selectOption(likelihood);
+    await rateForm.getByLabel(/^Impact/).selectOption("4");
+    await rateForm.getByLabel(/^Rationale/).fill(`Rated ${kind} in the M6 journey workshop.`);
+    await rateForm.getByRole("button", { name: "Add rating" }).click();
+  }
+  await rate("inherent", "4");
+  await rate("residual", "2");
+  await expect(
+    page.getByRole("list", { name: "Rating history" }).getByRole("listitem"),
+  ).toHaveCount(2);
+
+  const panel = page.getByRole("region", { name: "Acceptance and approvals" });
+  await panel.getByRole("button", { name: "Request acceptance" }).click();
+  const request = panel.getByRole("form", { name: "Request acceptance" });
+  await request
+    .getByLabel(/^Rationale/)
+    .fill("A second processor is not justified at current volumes.");
+  await request.getByLabel(/^Expires on/).fill(day(90));
+  await request.getByLabel(/^Approver/).selectOption({ index: 1 }); // the only eligible owner
+  await request.getByRole("button", { name: "Send request" }).click();
+  await expect(panel.getByText("Acceptance requested").first()).toBeVisible();
+  // The requester cannot decide their own request.
+  await expect(panel.getByRole("button", { name: "Approve acceptance" })).toHaveCount(0);
+
+  // The nominated approver decides, in their own session.
+  const other = await browser.newContext();
+  const approver = await other.newPage();
+  await approver.goto("/");
+  await approver.getByLabel(/Email/).fill(MEMBER_EMAIL);
+  await approver.getByLabel(/Password/).fill(PASSWORD);
+  await approver.getByRole("button", { name: "Sign in" }).click();
+  await expect(approver.getByRole("heading", { name: "Overview" })).toBeVisible();
+  await approver.goto(riskUrl);
+  const theirPanel = approver.getByRole("region", { name: "Acceptance and approvals" });
+  await theirPanel.getByRole("button", { name: "Approve acceptance" }).click();
+  await expect(theirPanel.getByText(/^.?Accepted$/).first()).toBeVisible();
+  await other.close();
+
+  await page.reload();
+  await expect(panel.getByText(/^.?Accepted$/).first()).toBeVisible();
+  await expect(panel.getByText(/accepted at Low|accepted at Medium/)).toBeVisible();
+  // Re-rating the residual supersedes the acceptance: the accepted risk is no longer this one.
+  await rate("residual", "3");
+  await expect(panel.getByText("Acceptance superseded (re-rated)").first()).toBeVisible();
+
+  // Remediation owned by the other owner, so this user can validate it.
+  await page.getByRole("link", { name: "New remediation action" }).click();
+  const actionForm = page.getByRole("form", { name: "New remediation action" });
+  await actionForm.getByLabel(/^Title/).fill(`Add a fallback processor ${tag}`);
+  const owner = actionForm.getByLabel(/^Owner/);
+  const otherOwner = await owner
+    .locator("option:not([disabled])")
+    .evaluateAll(
+      (opts, name) => opts.find((o) => o.textContent !== name)?.getAttribute("value"),
+      me,
+    );
+  await owner.selectOption(otherOwner ?? "");
+  await actionForm.getByLabel(/^Due date/).fill(day(-2));
+  await actionForm.getByRole("button", { name: "Create action" }).click();
+  await expect(page.getByText("Overdue 2 days")).toBeVisible();
+  await page.getByRole("button", { name: "Ready for validation" }).click();
+  const validate = page.getByRole("form", { name: "Validate action" });
+  await selectByText(validate.getByLabel(/^Evidence/), new RegExp(`Retest report ${tag}`));
+  await validate.getByRole("button", { name: "Bind version" }).click();
+  await validate
+    .getByLabel(/^Validation note/)
+    .fill("Re-ran the failover test; payments continued.");
+  await validate.getByRole("button", { name: "Validate and close" }).click();
+  await expect(page.getByText("Closed (validated)")).toBeVisible();
+  await expect(page.getByRole("list", { name: "Validation evidence" })).toContainText(
+    "Checksum verified",
+  );
+
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
+  await memberRow.getByRole("button", { name: /^Remove / }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel(/to confirm/).fill(MEMBER_EMAIL);
+  await dialog.getByRole("button", { name: "Remove member" }).click();
+  await expect(memberRow).toHaveCount(0);
+});

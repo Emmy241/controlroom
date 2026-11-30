@@ -1,6 +1,6 @@
 # Architecture
 
-This describes ControlRoom as built so far (M5). The target design is in [PLAN.md](../PLAN.md) §1.
+This describes ControlRoom as built so far (M6). The target design is in [PLAN.md](../PLAN.md) §1.
 
 ## Containers and networks
 
@@ -130,6 +130,33 @@ Preview (`POST …/delete-preview`) returns the impact and an HMAC token bound t
 
   It appears on controls, on the controls linked to a risk, and in the unsupported-reduction rule.
 * **The database backstop:** CHECKs and guard triggers repeat the rules that fit there. A concluded assessment, its tests and its bindings never change, and bound evidence cannot be deleted.
+
+## Remediation and risk acceptance (M6)
+
+* **Remediation actions** (`remediation_actions`) link to a risk, a control or both, with an owner and a due date.
+  * The status flow is `open → in_progress → ready_for_validation`, or `cancelled` (`domain/remediation.py`).
+  * **Closing is validation, never a plain status change.** It needs:
+    * an assessor or owner who is not the action owner (`domain/sod.py`; 403, audited);
+    * a note;
+    * at least one evidence version, which must be unexpired and re-verified against storage.
+
+    The versions are bound with their hash (`remediation_validation_evidence`) and can no longer be deleted.
+  * Closed and cancelled actions never change.
+  * **Overdue** is derived at read time from the due date, in the workspace's timezone (ADR-001).
+* **Risk acceptances** (`risk_acceptances`) are requested with a rationale, an expiry and a nominated approver.
+  * **Expiry:** at most `workspaces.acceptance_max_days` (default 365) ahead.
+  * **The approver:** an owner who is neither the requester nor the risk owner.
+  * **Deciding:** only the nominated approver may decide. The rule is checked again at decision time and refused with 403; the attempt is audited.
+  * **Approval** binds the risk's current residual rating. The only later change is `approved → revoked`, by an owner.
+  * **Derived states** (`domain/acceptance.py`): a newer residual rating makes the acceptance `superseded`, and a passed expiry makes it `expired`. Only `active` means the risk is accepted, so the risk register shows the derived state, never a stored "accepted".
+* **The database backstop:**
+  * CHECKs: independent validator, closure fields, approver ≠ requester, decider = approver, bound rating on approval.
+  * Guard triggers:
+    * closing needs evidence and an assessor/owner;
+    * the decider is an owner and not the risk owner;
+    * the request text and expiry never change;
+    * no other transitions;
+    * no deletion except with the workspace or the parent.
 
 ## Backend layers (PLAN §1.2)
 

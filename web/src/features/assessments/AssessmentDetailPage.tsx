@@ -394,7 +394,7 @@ const EMPTY_TEST = {
   performed_at: "",
 };
 
-interface Bound {
+export interface Bound {
   versionId: string;
   text: string;
 }
@@ -565,7 +565,7 @@ function AddTest({
   );
 }
 
-function EvidencePicker({
+export function EvidencePicker({
   workspace,
   bound,
   onAdd,

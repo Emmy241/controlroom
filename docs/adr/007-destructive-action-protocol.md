@@ -18,7 +18,7 @@ The shared engineering standard requires a dry run, explicit confirmation and an
    * A wrong typed value returns `422`.
 3. **Audit.** The deletion and its audit row (`member.remove`, with the counts) commit in one transaction. Refusals remove nothing and write no removal row.
 4. **Evidence deletion (M4).** `POST …/evidence/{id}/delete-preview` returns the counts that would go: versions, stored files, bytes and verification records, plus `blocking_reasons`.
-   * A blocked deletion gets no token, and the confirm step refuses it with `409`. The blocking reason (M5): a version bound to a test record. Evidence an assessment relied on cannot be deleted; upload a new version to supersede it. The database refuses it too (ADR-005).
+   * A blocked deletion gets no token, and the confirm step refuses it with `409`. The blocking reasons: a version bound to a test record (M5), or one that validated a closed remediation action (M6). Evidence an assessment relied on cannot be deleted; upload a new version to supersede it. The database refuses it too (ADR-005).
    * The typed value is the evidence reference (`EVD-007`).
    * The rows and the `evidence.delete` audit row (counts only) commit together, and the stored files are removed afterwards. A crash in between can leave unreachable files, never rows that point at nothing.
    * Uploading a version after the preview changes the impact, so the old token is refused.

@@ -20,7 +20,8 @@ from app.domain import effectiveness as rules
 from app.evidence.store import EvidenceStore
 from app.models import Assessment, AssessmentStatus, Control, TestRecord
 from app.routers.assurance_views import assessment_brief
-from app.routers.register import _control_brief, _owner
+from app.routers.briefs import control_brief as _control_brief
+from app.routers.briefs import owner_out as _owner
 from app.schemas import (
     AssessmentCreate,
     AssessmentDetailOut,

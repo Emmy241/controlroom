@@ -96,6 +96,10 @@ const RISK = {
   updated_at: "2026-11-28T10:00:00Z",
   inherent_band: "Critical",
   residual_band: "High",
+  acceptance: { state: "none", ref: null, expires_on: null },
+  acceptances: [],
+  remediation: [],
+  acceptance_max_days: 365,
   assets: [],
   controls: [],
   ratings: {

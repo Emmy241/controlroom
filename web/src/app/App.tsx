@@ -18,6 +18,7 @@ import { RiskDetailPage } from "../features/register/RiskDetailPage";
 import { RisksPage } from "../features/register/RisksPage";
 import { RemediationDetailPage } from "../features/remediation/RemediationDetailPage";
 import { RemediationPage } from "../features/remediation/RemediationPage";
+import { ReportsPage } from "../features/reports/ReportsPage";
 import { SettingsPage } from "../features/settings/SettingsPage";
 import { WorkspaceProvider, useWorkspace } from "../features/workspaces/WorkspaceProvider";
 import { NAV_ITEMS } from "./navigation";
@@ -55,6 +56,7 @@ function crumbFor(pathname: string): string {
   if (pathname.startsWith("/evidence")) return "Evidence";
   if (pathname.startsWith("/assessments")) return "Assessments";
   if (pathname.startsWith("/remediation")) return "Remediation";
+  if (pathname.startsWith("/reports")) return "Reports";
   if (pathname === "/") return "Overview";
   return "Not found";
 }
@@ -199,6 +201,7 @@ function Shell() {
             <Route path="/remediation/:actionId" element={<RemediationDetailPage />} />
             <Route path="/evidence" element={<EvidencePage />} />
             <Route path="/evidence/:evidenceId" element={<EvidenceDetailPage />} />
+            <Route path="/reports" element={<ReportsPage />} />
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="*" element={<EmptyState title="Page not found" />} />
           </Routes>

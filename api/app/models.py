@@ -847,6 +847,7 @@ class AcceptanceStatus(StrEnum):
     APPROVED = "approved"
     REJECTED = "rejected"
     REVOKED = "revoked"
+    WITHDRAWN = "withdrawn"  # an open request taken back by the requester or an owner (M7)
 
 
 class RiskAcceptance(Base):
@@ -868,6 +869,8 @@ class RiskAcceptance(Base):
     revoked_by: Mapped[uuid.UUID | None] = mapped_column()
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     revoke_note: Mapped[str | None] = mapped_column(Text)
+    withdrawn_by: Mapped[uuid.UUID | None] = mapped_column()
+    withdrawn_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     requested_at: Mapped[datetime] = _created_at()
 
     __table_args__ = (

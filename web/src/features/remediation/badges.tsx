@@ -42,6 +42,7 @@ const ACCEPTANCE: Record<
   superseded: { tone: "danger", label: "Acceptance superseded (re-rated)" },
   revoked: { tone: "neutral", label: "Acceptance revoked" },
   rejected: { tone: "neutral", label: "Acceptance rejected" },
+  withdrawn: { tone: "neutral", label: "Request withdrawn" },
   none: { tone: "neutral", label: "Not accepted" },
 };
 

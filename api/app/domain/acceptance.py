@@ -1,7 +1,7 @@
 """Risk acceptance state (M6, PLAN §1.4). Pure functions, no I/O.
 
-Stored states are `requested`, `approved`, `rejected` and `revoked`. Two more are derived at
-read time, because nothing runs in the background (ADR-001):
+Stored states are `requested`, `approved`, `rejected`, `revoked` and `withdrawn` (M7).
+Two more are derived at read time, because nothing runs in the background (ADR-001):
 * `superseded`: approved, but the risk's residual rating has changed since the approval bound
   it (the accepted risk is no longer the risk being accepted);
 * `expired`: approved, and the expiry date has passed in the workspace's timezone (the
@@ -15,7 +15,7 @@ import uuid
 from datetime import date, timedelta
 from typing import Literal
 
-State = Literal["requested", "active", "rejected", "revoked", "superseded", "expired"]
+State = Literal["requested", "active", "rejected", "revoked", "withdrawn", "superseded", "expired"]
 
 
 def state(
@@ -32,6 +32,8 @@ def state(
         return "rejected"
     if status == "revoked":
         return "revoked"
+    if status == "withdrawn":
+        return "withdrawn"
     if bound_residual_rating_id != current_residual_rating_id:
         return "superseded"
     if expires_on < today:

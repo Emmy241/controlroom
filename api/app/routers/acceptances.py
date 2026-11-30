@@ -29,6 +29,7 @@ REASONS = {
     "risk owner": "The risk owner cannot approve the acceptance of their own risk.",
     "not an owner": "Only an owner can decide a risk acceptance.",
     "not the nominated approver": "Only the nominated approver can decide this request.",
+    "not the requester or an owner": "Only the requester or an owner can withdraw a request.",
 }
 
 
@@ -161,6 +162,28 @@ def revoke_acceptance(
         risk = register_svc.get(db, Risk, access.workspace.id, risk_id)
         item = svc.get(db, risk, acceptance_id)
         svc.revoke(db, actor=access.user, item=item, note=body.note)
+    except HANDLED as exc:
+        raise _http(exc) from None
+    (out,) = acceptance_outs(db, access.workspace, [item], caller=access.user, role=access.role)
+    return out
+
+
+@router.post(
+    "/risks/{risk_id}/acceptances/{acceptance_id}/withdraw",
+    response_model=AcceptanceOut,
+    responses={
+        403: {"description": "Not the requester or an owner"},
+        409: {"description": "Not an open request"},
+    },
+)
+def withdraw_acceptance(
+    risk_id: uuid.UUID, acceptance_id: uuid.UUID, access: RecordsEditor, db: DbDep
+) -> AcceptanceOut:
+    """Take back an open request, e.g. when the nominated approver has left."""
+    try:
+        risk = register_svc.get(db, Risk, access.workspace.id, risk_id)
+        item = svc.get(db, risk, acceptance_id)
+        svc.withdraw(db, actor=access.user, role=access.role, item=item)
     except HANDLED as exc:
         raise _http(exc) from None
     (out,) = acceptance_outs(db, access.workspace, [item], caller=access.user, role=access.role)

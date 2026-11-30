@@ -2,7 +2,25 @@
 
 A lightweight workspace that connects business assets, risks, controls, assessments, evidence and remediation, so that every assurance claim traces back to records. **A control is not effective merely because a policy document exists.** Effectiveness is derived from completed tests and current evidence, never typed in.
 
-> **Status: M6 (remediation and risk acceptance).**
+> **Status: M7 (overview and reports).**
+> * **The Overview** shows:
+>   * key figures (unsupported reductions, overdue actions, controls effective, tested and not tested, stale and due-soon evidence, expiring and pending acceptances);
+>   * the top risks by residual band;
+>   * the control effectiveness distribution.
+>
+>   Every figure links to its filtered list, which shows the same number.
+> * **Exports:**
+>   * an executive report (JSON or escaped Markdown) with scope, counts, top risks, unsupported reductions, control effectiveness including *not tested*, overdue actions, stale evidence and limitations;
+>   * a risk register CSV;
+>   * an evidence freshness CSV.
+> * **Built from records, on demand:**
+>   * every number equals a database count, and only current effective controls count as effective;
+>   * spreadsheet formulas are neutralised and Markdown is escaped;
+>   * no evidence content or filenames appear;
+>   * every export is audited, and viewers can export.
+> * **An open acceptance request can be withdrawn** by its requester or an owner.
+>
+> **Earlier, M6 (remediation and risk acceptance).**
 > * **Remediation actions** have an owner, a due date, a link to a risk and/or a control, and a status flow. **Overdue** is computed in the workspace's timezone.
 > * **Closing an action is validation:** an assessor or owner who is *not* the action owner, a note, and evidence that is unexpired and re-verified against its checksum.
 > * **Risk acceptance needs a rationale, an expiry (at most 365 days by default) and a nominated approver:** an owner who is neither the requester nor the risk owner. Only that approver can decide.
@@ -58,7 +76,7 @@ A lightweight workspace that connects business assets, risks, controls, assessme
 > * **Least-privilege database role from day one (ADR-004).** The API connects as a role that owns nothing and cannot change the schema. This is tested and re-checked live in CI.
 > * **Hardened database image:** Postgres 17.11 by digest, patched packages, no `gosu`, runs as `postgres`. Trivy scans every image.
 >
-> Next: reports (M7), finding import (M8) and release hardening (M9). See [PLAN.md](PLAN.md).
+> Next: finding import (M8) and release hardening (M9). See [PLAN.md](PLAN.md).
 
 ## Quick start
 

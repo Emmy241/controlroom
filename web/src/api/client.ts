@@ -608,7 +608,7 @@ export interface RemediationDetail extends Remediation {
 }
 
 export type AcceptanceState =
-  "requested" | "active" | "rejected" | "revoked" | "superseded" | "expired";
+  "requested" | "active" | "rejected" | "revoked" | "withdrawn" | "superseded" | "expired";
 
 export interface AcceptanceSummary {
   state: AcceptanceState | "none";
@@ -624,7 +624,7 @@ export interface Acceptance {
   approver: Owner;
   rationale: string;
   expires_on: string;
-  status: "requested" | "approved" | "rejected" | "revoked";
+  status: "requested" | "approved" | "rejected" | "revoked" | "withdrawn";
   /** Derived: adds `active`, `expired` (past its expiry) and `superseded` (re-rated). */
   state: AcceptanceState;
   bound_band: string | null;
@@ -635,4 +635,43 @@ export interface Acceptance {
   requested_at: string;
   can_decide: boolean;
   can_revoke: boolean;
+  can_withdraw: boolean;
+}
+
+// --- Overview and reports (M7) -------------------------------------------------------------
+
+export interface Tile {
+  key: string;
+  label: string;
+  count: number;
+  /** The filtered list this figure links to; it returns exactly `count` items. */
+  list: "risks" | "controls" | "evidence" | "remediation";
+  filter: Record<string, string>;
+}
+
+export interface TopRisk {
+  id: string;
+  ref: string;
+  title: string;
+  inherent_band: string | null;
+  residual_band: string;
+  residual: string;
+  reduction: "no_reduction" | "supported" | "unsupported" | "unknown";
+  acceptance: AcceptanceState | "none";
+}
+
+export interface OverviewData {
+  workspace: string;
+  is_demo: boolean;
+  timezone: string;
+  generated_at: string;
+  today: string;
+  tiles: Tile[];
+  top_risks: TopRisk[];
+  controls_effectiveness: Record<Conclusion, number>;
+  effectiveness_note: string;
+}
+
+export function tileHref(tile: Tile): string {
+  return `/${tile.list}?${new URLSearchParams(tile.filter).toString()}`;
 }

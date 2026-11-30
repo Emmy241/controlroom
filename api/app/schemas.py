@@ -757,7 +757,7 @@ RemediationStatusValue = Literal[
     "open", "in_progress", "ready_for_validation", "closed", "cancelled"
 ]
 AcceptanceStateValue = Literal[
-    "requested", "active", "rejected", "revoked", "superseded", "expired"
+    "requested", "active", "rejected", "revoked", "withdrawn", "superseded", "expired"
 ]
 
 
@@ -857,7 +857,9 @@ class AcceptanceRevocation(StrictModel):
 
 
 class AcceptanceSummaryOut(BaseModel):
-    state: Literal["none", "requested", "active", "rejected", "revoked", "superseded", "expired"]
+    state: Literal[
+        "none", "requested", "active", "rejected", "revoked", "withdrawn", "superseded", "expired"
+    ]
     ref: str | None = None
     expires_on: date | None = None
 
@@ -870,7 +872,7 @@ class AcceptanceOut(BaseModel):
     approver: OwnerOut
     rationale: str
     expires_on: date
-    status: Literal["requested", "approved", "rejected", "revoked"]  # stored
+    status: Literal["requested", "approved", "rejected", "revoked", "withdrawn"]  # stored
     state: AcceptanceStateValue  # derived: adds `active`, `expired` and `superseded`
     bound_band: str | None  # the residual band the approval accepted
     decided_at: datetime | None
@@ -880,3 +882,41 @@ class AcceptanceOut(BaseModel):
     requested_at: datetime
     can_decide: bool  # the caller is the eligible, nominated approver
     can_revoke: bool
+    can_withdraw: bool  # an open request, and the caller is its requester or an owner
+
+
+# --- Overview and reports (M7) --------------------------------------------------------------
+
+
+class TileOut(BaseModel):
+    """One Overview figure. `list` + `filter` name the filtered list it links to, which
+    returns exactly `count` items (tested)."""
+
+    key: str
+    label: str
+    count: int
+    list: Literal["risks", "controls", "evidence", "remediation"]
+    filter: dict[str, str]
+
+
+class TopRiskOut(BaseModel):
+    id: uuid.UUID
+    ref: str
+    title: str
+    inherent_band: str | None
+    residual_band: str
+    residual: str  # "Likelihood 4 (Likely) x Impact 3 (Moderate) -> High", never a product
+    reduction: Literal["no_reduction", "supported", "unsupported", "unknown"]
+    acceptance: str
+
+
+class OverviewOut(BaseModel):
+    workspace: str
+    is_demo: bool
+    timezone: str
+    generated_at: datetime
+    today: date
+    tiles: list[TileOut]
+    top_risks: list[TopRiskOut]
+    controls_effectiveness: dict[str, int]
+    effectiveness_note: str = EFFECTIVENESS_NOTE

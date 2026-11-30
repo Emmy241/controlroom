@@ -7,6 +7,8 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 
 from app.evidence.store import LocalFsEvidenceStore
 from app.models import EvidenceVersion
@@ -98,3 +100,62 @@ def test_evidence_shows_the_tests_that_rely_on_it(s: Assurance, world: World) ->
     uses = {(u["assessment_ref"], u["assessment_status"]) for u in evidence["used_by"]}
     assert uses == {(concluded["ref"], "concluded")}
     assert len(evidence["used_by"]) == 2  # a design and an operating test
+
+
+def test_case_study_evidence_swapped_after_sign_off(
+    s: Assurance, world: World, evidence_store: LocalFsEvidenceStore
+) -> None:
+    """docs/case-study.md, end to end. A contributor tries to make a concluded assessment rest
+    on a different file than the one the assessor examined: through the API, through SQL and
+    on disk. Each attempt is either refused or visible, and assurance never silently stands on
+    a file nobody tested."""
+    control = s.control()
+    concluded, version = s.effective_assessment(control["id"])
+    evidence_id = _evidence_id(world, version)
+    bound = concluded["tests"][0]["evidence"][0]
+    signed_off_sha = bound["sha256_at_binding"]
+    assert s.effectiveness(control["id"])["state"] == "effective"
+
+    # 1. Through the API: a "corrected" upload becomes v2. The assessment still names v1 and
+    #    v1's hash; the new file never inherits the sign-off.
+    swapped = s.team.upload(evidence_id, b"user,decision\nmallory,keep\n", "review.csv")
+    assert swapped.status_code == 201, swapped.text
+    assert swapped.json()["current_version_no"] == 2
+    after = s.team.viewer.get(f"{s.base}/assessments/{concluded['id']}").json()
+    assert {e["version_id"] for t in after["tests"] for e in t["evidence"]} == {version}
+    assert {e["sha256_at_binding"] for t in after["tests"] for e in t["evidence"]} == {
+        signed_off_sha
+    }
+
+    # 2. Deleting the examined evidence is refused: it is bound to test records.
+    preview = s.team.owner.post(f"{s.team.base}/{evidence_id}/delete-preview").json()
+    assert preview["confirm_token"] is None and preview["impact"]["blocking_reasons"]
+
+    # 3. Rewriting v1's recorded hash or storage key is refused by the database itself.
+    for statement in (
+        "UPDATE evidence_versions SET sha256 = repeat('0', 64) WHERE id = :v",
+        "UPDATE evidence_versions SET storage_key = repeat('a', 32) WHERE id = :v",
+    ):
+        with (
+            pytest.raises(DBAPIError, match="append-only"),
+            world.database.engine.begin() as conn,
+        ):
+            conn.execute(text(statement), {"v": version})
+
+    # 4. Out of band, on disk: re-verification detects it, the assessment is flagged and the
+    #    control stops reading as effective. The conclusion record itself is never rewritten.
+    assert s.effectiveness(control["id"])["state"] == "effective"
+    _path(world, evidence_store, version).write_bytes(b"user,decision\nmallory,keep\n")
+    verified = s.team.contributor.post(f"{s.team.base}/{evidence_id}/versions/{version}/verify")
+    assert verified.json()["result"] == "mismatch"
+    flagged = s.team.viewer.get(f"{s.base}/assessments/{concluded['id']}").json()
+    assert flagged["integrity"] == "integrity_failed"
+    assert flagged["design_conclusion"] == "effective"
+    e = s.effectiveness(control["id"])
+    assert (e["state"], e["reason"]) == ("not_tested", "integrity_failed")
+    audit = s.team.owner.get(f"/api/workspaces/{s.team.workspace_id}/audit").json()
+    failure = next(
+        ev for ev in audit if ev["action"] == "evidence.verify" and ev["outcome"] == "failure"
+    )
+    assert failure["details"]["expected_sha256"] == signed_off_sha
+    assert failure["details"]["result"] == "mismatch"

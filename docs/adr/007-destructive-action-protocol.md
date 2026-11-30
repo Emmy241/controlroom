@@ -1,6 +1,6 @@
 # ADR-007: Destructive-action protocol — preview, bound token, typed confirmation, audit
 
-Status: Accepted (M1, first applied to member removal; applied to evidence deletion in M4, with its first blocking reason in M5; workspace deletion follows in M9). Date: 2026-11-29. Carried over from CloudScope, where it was proven on member, account and run removal. The routes are `delete-preview` and `DELETE`, the convention of the sibling projects; PLAN §1.8 sketched the same protocol as `delete-plan` / `delete`.
+Status: Accepted (M1, first applied to member removal; applied to evidence deletion in M4, with its first blocking reason in M5, and to workspace deletion in M9). Date: 2026-11-29. Carried over from CloudScope, where it was proven on member, account and run removal. The routes are `delete-preview` and `DELETE`, the convention of the sibling projects; PLAN §1.8 sketched the same protocol as `delete-plan` / `delete`.
 
 ## Context
 
@@ -22,8 +22,13 @@ The shared engineering standard requires a dry run, explicit confirmation and an
    * The typed value is the evidence reference (`EVD-007`).
    * The rows and the `evidence.delete` audit row (counts only) commit together, and the stored files are removed afterwards. A crash in between can leave unreachable files, never rows that point at nothing.
    * Uploading a version after the preview changes the impact, so the old token is refused.
-5. **Who:** only owners (`members.manage` for members, `data.delete` for later deletions). A last owner can't even be previewed for removal.
-6. **Archive first.** Assets, risks and controls are archived (reversible, audited, no token). Hard deletion is reserved for evidence versions not bound to any test record, and for workspaces.
+5. **Workspace deletion (M9).** `POST /workspaces/{id}/delete-preview` returns the row count of every table holding that workspace's data, found from the schema so a new table is counted automatically, plus the stored files and bytes.
+   * The typed value is the workspace name, exactly.
+   * The confirm step locks the workspace row first. A record committed before the lock changes the impact (409). One written during the deletion either waits and is then refused by its foreign key, or is removed by the cascade; in that last case an uploaded file can be left unreachable, as after a crash (limitations).
+   * One `DELETE` cascades through every table; the append-only tables' guard triggers allow it once the workspace is gone. The `workspace.delete` audit row (slug and counts only) commits with it, and the stored files are removed afterwards.
+   * `audit_events` has no foreign keys, so the workspace's trail, including its deletion, is kept.
+6. **Who:** only owners (`members.manage` for members, `data.delete` for later deletions). A last owner can't even be previewed for removal.
+7. **Archive first.** Assets, risks and controls are archived (reversible, audited, no token). Hard deletion is reserved for evidence not bound to any test record, for members (their memberships) and for whole workspaces.
 
 **Design notes:**
 * Tokens are stateless, so nothing is stored server-side.
@@ -33,4 +38,4 @@ The shared engineering standard requires a dry run, explicit confirmation and an
 
 * The UI shows the server's impact (not the client's assumption) and keeps the confirm button disabled until the typed value matches.
 * A preview that went stale needs a second preview. That is intentional.
-* Tests: `test_confirm_tokens.py` covers binding, expiry, malformed and forged tokens, and the CSRF domain separation. `test_evidence_delete.py` covers the evidence variant: the counts, nothing changing on preview, rows and files gone with an audit row, refusals (no, forged or another owner's token, wrong reference, a new version after the preview) that delete nothing, and non-owners. `test_member_removal.py` covers no token, another owner's token, another member's token, an expired token, a changed impact, a wrong typed value, no removal row on refusal, the last owner, and non-owners. Playwright runs the full flow.
+* Tests: `test_confirm_tokens.py` covers binding, expiry, malformed and forged tokens, and the CSRF domain separation. `test_evidence_delete.py` covers the evidence variant: the counts, nothing changing on preview, rows and files gone with an audit row, refusals (no, forged or another owner's token, wrong reference, a new version after the preview) that delete nothing, and non-owners. `test_workspace_deletion.py` covers the workspace variant as the runtime role on the seeded register: nothing changing on preview, every table emptied for that workspace only, its files gone and other workspaces' files kept, the audit row kept, and refusals that delete nothing. `test_member_removal.py` covers no token, another owner's token, another member's token, an expired token, a changed impact, a wrong typed value, no removal row on refusal, the last owner, and non-owners. Playwright runs the full flow.

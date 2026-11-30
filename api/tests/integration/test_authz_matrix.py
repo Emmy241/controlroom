@@ -71,6 +71,15 @@ ROUTES = [
         {"confirm_token": "9999999999." + "0" * 64, "confirm": "target@test.controlroom.local"},
     ),
     Route("GET", "/api/workspaces/{t}/audit", Permission.AUDIT_READ, 200),
+    # --- M9: workspace deletion (ADR-007). A forged token reaches the confirm check: 409. ---
+    Route("POST", "/api/workspaces/{t}/delete-preview", Permission.DATA_DELETE, 200),
+    Route(
+        "DELETE",
+        "/api/workspaces/{t}",
+        Permission.DATA_DELETE,
+        409,
+        {"confirm_token": "9999999999." + "0" * 64, "confirm": "Target"},
+    ),
     # --- M2: the register ---
     Route("GET", "/api/workspaces/{t}/assets", Permission.WORKSPACE_READ, 200),
     Route(

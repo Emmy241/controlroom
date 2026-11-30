@@ -330,6 +330,65 @@ describe("settings", () => {
     expect(await screen.findByText(/impact has changed/)).toBeInTheDocument();
   });
 
+  it("deletes a workspace only after a server preview and the typed name", async () => {
+    const PREVIEW = {
+      impact: {
+        workspace: "t-acme",
+        slug: "acme",
+        records: { assets: 12, risks: 10, evidence_versions: 8, workspace_members: 5 },
+        files: 7,
+        bytes: 4096,
+      },
+      confirm_token: "1764417900." + "b".repeat(64),
+      expires_at: "2026-11-29T12:05:00Z",
+      confirm_with: "Northwind Payments (demo)",
+    };
+    routes[key("POST", "/api/workspaces/t-acme/delete-preview")] = () => ({
+      status: 200,
+      body: PREVIEW,
+    });
+    routes[key("DELETE", "/api/workspaces/t-acme")] = () => {
+      routes[key("GET", "/api/workspaces")] = () => ({ status: 200, body: [GLOBEX] });
+      return { status: 204 };
+    };
+    renderAt("/settings");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Preview deletion" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(calls.some((c) => c.key.startsWith("DELETE"))).toBe(false);
+    const impact = within(dialog.getByLabelText("What will be deleted"));
+    expect(impact.getByText("Assets")).toBeInTheDocument();
+    expect(impact.getByText("Evidence versions")).toBeInTheDocument();
+    expect(impact.getByText(/^7 \(/)).toBeInTheDocument();
+    expect(dialog.getByText(/audit trail, including this deletion, is kept/)).toBeInTheDocument();
+    const confirm = dialog.getByRole("button", { name: "Delete workspace" });
+    expect(confirm).toBeDisabled();
+    const field = dialog.getByLabelText(/to confirm/);
+    await user.type(field, "northwind payments (demo)");
+    expect(confirm).toBeDisabled(); // exact name, case included
+    await user.clear(field);
+    await user.type(field, "Northwind Payments (demo)");
+    await user.click(confirm);
+    await waitFor(() =>
+      expect(calls.some((c) => c.key === "DELETE /api/workspaces/t-acme")).toBe(true),
+    );
+    const del = calls.find((c) => c.key === "DELETE /api/workspaces/t-acme");
+    expect(JSON.parse(del?.init.body as string)).toEqual({
+      confirm_token: PREVIEW.confirm_token,
+      confirm: "Northwind Payments (demo)",
+    });
+    expect((del?.init.headers as Record<string, string>)["X-CSRF-Token"]).toBe(CSRF);
+  });
+
+  it("offers workspace deletion to owners only", async () => {
+    renderAt("/settings");
+    const user = userEvent.setup();
+    expect(await screen.findByRole("heading", { name: "Delete workspace" })).toBeInTheDocument();
+    await user.selectOptions(await screen.findByLabelText("Workspace"), "t-globex");
+    await screen.findByRole("heading", { name: "Demo: Globex" });
+    expect(screen.queryByRole("heading", { name: "Delete workspace" })).toBeNull();
+  });
+
   it("shows an empty state when the user belongs to no workspace", async () => {
     routes[key("GET", "/api/workspaces")] = () => ({ status: 200, body: [] });
     renderAt("/settings");

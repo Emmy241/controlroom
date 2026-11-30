@@ -1,6 +1,6 @@
 # Architecture
 
-This describes ControlRoom as built so far (M8). The target design is in [PLAN.md](../PLAN.md) §1.
+This describes ControlRoom as built (M9, release). The target design is in [PLAN.md](../PLAN.md) §1.
 
 ## Containers and networks
 
@@ -67,7 +67,7 @@ The owner runs migrations. The API connects as a runtime role with no DDL, which
 
 ## Destructive actions (ADR-007)
 
-Preview (`POST …/delete-preview`) returns the impact and an HMAC token bound to the user, action, resource, impact hash and a 5-minute expiry. Confirm (`DELETE …` with the token and the typed value) recomputes the impact, so a stale preview is refused with 409. The deletion and its audit row commit together. Member removal is the first user.
+Preview (`POST …/delete-preview`) returns the impact and an HMAC token bound to the user, action, resource, impact hash and a 5-minute expiry. Confirm (`DELETE …` with the token and the typed value) recomputes the impact, so a stale preview is refused with 409. The deletion and its audit row commit together. It covers member removal (M1), evidence deletion (M4) and workspace deletion (M9). A workspace's preview counts every table with a `workspace_id` (found from the schema). Its confirm step locks the workspace row, deletes it in one statement that cascades everywhere, and removes the stored files after the commit. `audit_events` has no foreign keys and is kept.
 
 ## The register (M2)
 

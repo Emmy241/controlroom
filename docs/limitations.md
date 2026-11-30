@@ -1,6 +1,15 @@
 # Limitations
 
-Updated every milestone. At M8:
+Updated every milestone. At M9 (release):
+
+* **Workspace deletion cannot be undone,** and there is no export-everything step before it. Back up the database and the evidence volume first (operator guide §4).
+* **A file uploaded at the very moment a workspace is deleted can be left unreachable** in the evidence store, as after a crash during evidence deletion. It is never served, because nothing points at it.
+* **The audit trail of a deleted workspace stays in the database** but is no longer shown in the UI. Reading it needs database access.
+* **No workspace creation or renaming in the UI.** Workspaces are created with the operator CLI; deletion is in Settings.
+* **Screenshots and the case study come from a local run** on synthetic data, not from a production deployment.
+* **This is a portfolio MVP.** It is not designed, tested or supported for internet exposure, multi-host deployment or real organisational data.
+
+At M8:
 
 * **Two adapters only:** finding-exchange 1.x and APIShield report 1.0. Other formats (SARIF, scanner-native JSON) need an adapter.
 * **Findings are matched per tool, per workspace.** Importing runs of the same tool from two environments into one workspace marks each other's open findings as not re-tested. Use one workspace per environment, or one tool run per import.

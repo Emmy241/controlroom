@@ -19,6 +19,7 @@ import { EmptyState, ErrorState, LoadingRows } from "../../components/States";
 import { TextField } from "../../components/TextField";
 import { MatrixSettings } from "../matrix/MatrixSettings";
 import { can, useWorkspace } from "../workspaces/WorkspaceProvider";
+import { DeleteWorkspace } from "./DeleteWorkspace";
 
 const ROLES: WorkspaceRole[] = ["viewer", "contributor", "assessor", "owner"];
 
@@ -45,6 +46,9 @@ export function SettingsPage() {
       <MembersSection key={`m-${current.id}`} workspace={current} />
       <MatrixSettings key={`x-${current.id}`} workspace={current} />
       {can(current, "audit.read") && <AuditSection key={`a-${current.id}`} workspace={current} />}
+      {can(current, "data.delete") && (
+        <DeleteWorkspace key={`d-${current.id}`} workspace={current} />
+      )}
     </>
   );
 }

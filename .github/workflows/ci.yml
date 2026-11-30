@@ -73,6 +73,17 @@ jobs:
       - run: pnpm test
       - run: pnpm build
 
+  contracts:
+    # finding-exchange v1 on its own: a separate signal for the producing tools (PLAN §10).
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { persist-credentials: false }
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
+        with: { version: "${{ env.UV_VERSION }}" }
+      - name: Valid fixtures validate, invalid ones are refused (the API's locked jsonschema)
+        run: uv run --frozen --project api python contracts/finding-exchange/v1/check_fixtures.py
+
   secrets:
     runs-on: ubuntu-24.04
     steps:
@@ -166,6 +177,10 @@ jobs:
           done
           docker compose run --rm -T api python -m app.cli create-workspace \
             --name "CI workspace" --slug ci-workspace --owner-email e2e@ci.controlroom.local
+          # A throwaway workspace for the full journey, which ends by deleting it (ADR-007). Its
+          # name sorts after "CI workspace", so the other tests keep using that one.
+          docker compose run --rm -T api python -m app.cli create-workspace \
+            --name "Release journey" --slug release-journey --owner-email e2e@ci.controlroom.local
       - name: Seed the demo register as the runtime role (output holds throwaway passwords)
         run: docker compose run --rm -T api python -m app.cli seed-demo > /dev/null
       - name: Evidence stays private - nginx has no evidence path, content never reaches logs (T10, T11)
@@ -250,6 +265,7 @@ jobs:
         env:
           E2E_EMAIL: e2e@ci.controlroom.local
           E2E_MEMBER_EMAIL: member@ci.controlroom.local
+          E2E_JOURNEY_WORKSPACE: Release journey
         run: |
           pnpm install --frozen-lockfile
           pnpm exec playwright install --with-deps chromium

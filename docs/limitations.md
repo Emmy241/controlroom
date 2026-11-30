@@ -1,6 +1,15 @@
 # Limitations
 
-Updated every milestone. At M7:
+Updated every milestone. At M8:
+
+* **Two adapters only:** finding-exchange 1.x and APIShield report 1.0. Other formats (SARIF, scanner-native JSON) need an adapter.
+* **Findings are matched per tool, per workspace.** Importing runs of the same tool from two environments into one workspace marks each other's open findings as not re-tested. Use one workspace per environment, or one tool run per import.
+* **Resolved in source is the tool's statement.** It is shown as such, and it never closes a remediation action or changes a risk. A person validates the fix.
+* **The file is uploaded twice** (preview, then import), so nothing is stored between the steps.
+* **Imported text is shown as plain text.** URLs in it are not linked, and Markdown is not rendered.
+* **No finding deletion.** Findings leave only with their workspace. A wrong import is corrected by importing a corrected file, or by ignoring the finding (leaving it unlinked).
+
+At M7:
 
 * **Reports are snapshots on demand.** They are built when requested from current records, and nothing is stored. Exporting the same report later can give different figures if the records changed. The export's generated-at time and the audit row say when.
 * **No scheduled or emailed reports,** and no PDF. The Markdown report renders in any Markdown viewer.

@@ -13,6 +13,7 @@ from app.domain.sod import decision_blocked
 from app.models import (
     AcceptanceStatus,
     Control,
+    ExternalFinding,
     RemediationAction,
     Risk,
     RiskAcceptance,
@@ -22,17 +23,36 @@ from app.models import (
     WorkspaceRole,
 )
 from app.routers.briefs import control_brief, owner_out, risk_brief
-from app.schemas import AcceptanceOut, AcceptanceSummaryOut, RemediationOut
+from app.schemas import AcceptanceOut, AcceptanceSummaryOut, FindingBrief, RemediationOut
 from app.services import acceptances as acceptance_svc
 from app.services import evidence as evidence_svc
 from app.services import remediation as remediation_svc
 from app.services.register import member_ids
 
 
+def finding_brief(f: ExternalFinding) -> FindingBrief:
+    return FindingBrief(
+        id=f.id,
+        ref=f.ref,
+        title=f.title,
+        source_tool=f.source_tool,
+        status_in_source=f.status_in_source,
+    )
+
+
 def remediation_outs(
     db: DbSession, workspace: Workspace, items: list[RemediationAction]
 ) -> list[RemediationOut]:
     risks, controls = remediation_svc.links(db, items)
+    finding_ids = {i.external_finding_id for i in items if i.external_finding_id}
+    findings = (
+        {
+            f.id: f
+            for f in db.scalars(select(ExternalFinding).where(ExternalFinding.id.in_(finding_ids)))
+        }
+        if finding_ids
+        else {}
+    )
     members = member_ids(db, workspace.id)
     today = evidence_svc.today(workspace)
     out = []
@@ -47,6 +67,11 @@ def remediation_outs(
                 description=i.description,
                 risk=risk_brief(risk) if risk else None,
                 control=control_brief(control) if control else None,
+                finding=(
+                    finding_brief(findings[i.external_finding_id])
+                    if i.external_finding_id in findings
+                    else None
+                ),
                 owner=owner_out(i.owner, members),
                 due_date=i.due_date,
                 status=i.status,

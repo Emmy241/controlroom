@@ -1,6 +1,6 @@
 # Architecture
 
-This describes ControlRoom as built so far (M7). The target design is in [PLAN.md](../PLAN.md) §1.
+This describes ControlRoom as built so far (M8). The target design is in [PLAN.md](../PLAN.md) §1.
 
 ## Containers and networks
 
@@ -175,6 +175,25 @@ Preview (`POST …/delete-preview`) returns the impact and an HMAC token bound t
   * **Audit:** every export writes `report.export` with its kind, format and row count.
   * **Access:** viewers can export.
 * **Acceptance withdrawal:** `requested → withdrawn`, by the requester or any owner, audited (migration 0008). A request whose nominated approver left can be taken back, and a new request made.
+
+## Finding import (M8, ADR-008)
+
+* **The contract** is `contracts/finding-exchange/v1/` (schema, README, real fixtures). The API ships a byte-identical schema copy in `app/imports/`.
+* **`app/imports/contract.py`** reads an untrusted file in this order:
+  * the size (2 MB, also enforced while the body streams);
+  * the nesting depth (at most 20, scanned before parsing);
+  * the format and its major version;
+  * the closed JSON Schema.
+
+  `app/imports/adapters/apishield_v1.py` converts an APIShield `report.json` 1.0, and `app/imports/plan.py` classifies the file against the workspace's findings for that tool.
+* **Preview writes nothing.** Import needs the preview's HMAC token and the same file; the token binds the caller, the SHA-256, the counts and the current state.
+* **Tables:**
+  * `finding_imports`: append-only, holding the hash, size, source identifiers and counts;
+  * `external_findings`: unique on (workspace, tool, key), with what the tool last said and the person's links to an asset and a risk;
+  * `remediation_actions.external_finding_id`: an action can be linked to a finding.
+* **Re-import:** a finding is resolved only when re-tested and passing; a known open finding missing from the new file is not re-tested.
+* **Imports never** rate a risk, change effectiveness or close an action.
+* **Reports and pages:** the executive report lists imported findings not resolved in source. Risk and asset pages list their linked findings.
 
 ## Backend layers (PLAN §1.2)
 

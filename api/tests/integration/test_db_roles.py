@@ -219,6 +219,9 @@ def test_provisioning_rejects_unsafe_input(database: Database, role: str, passwo
         "TRUNCATE remediation_validation_evidence",
         "ALTER TABLE risk_acceptances DISABLE TRIGGER ALL",
         "ALTER TABLE remediation_actions DISABLE TRIGGER ALL",
+        "UPDATE finding_imports SET counts = '{}'",
+        "DELETE FROM finding_imports",
+        "TRUNCATE finding_imports",
         "INSERT INTO framework_refs (framework, framework_version, ref_id, label) "
         "VALUES ('ISO27001', '2022', 'A.9.9', 'injected')",
         "UPDATE framework_refs SET label = 'tampered'",

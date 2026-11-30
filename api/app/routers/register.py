@@ -34,6 +34,7 @@ from app.routers.matrix import ratings_summary
 from app.routers.remediation_views import (
     acceptance_outs,
     acceptance_summaries,
+    finding_brief,
     remediation_outs,
 )
 from app.schemas import (
@@ -64,6 +65,7 @@ from app.security.deps import DbDep, RecordsEditor, WorkspaceAccess, WorkspaceRe
 from app.services import acceptances as acceptance_svc
 from app.services import assessments as assessment_svc
 from app.services import evidence as evidence_svc
+from app.services import findings as findings_svc
 from app.services import matrix as matrix_svc
 from app.services import register as svc
 from app.services import remediation as remediation_svc
@@ -173,6 +175,7 @@ def _asset_detail(db: DbDep, asset: Asset) -> AssetDetailOut:
         depends_on=[_asset_brief(a) for a in depends_on],
         depended_on_by=[_asset_brief(a) for a in depended_on_by],
         risks=[_risk_brief(r) for r in svc.risks_for(db, asset)],
+        findings=[finding_brief(f) for f in findings_svc.for_asset(db, asset)],
     )
 
 
@@ -320,6 +323,7 @@ def _risk_detail(db: DbDep, risk: Risk, access: WorkspaceAccess) -> RiskDetailOu
         ),
         remediation=remediation_outs(db, workspace, remediation_svc.for_risk(db, risk)),
         acceptance_max_days=workspace.acceptance_max_days,
+        findings=[finding_brief(f) for f in findings_svc.for_risk(db, risk)],
     )
 
 

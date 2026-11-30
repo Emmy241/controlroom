@@ -123,6 +123,7 @@ const RISK = {
   acceptances: [acceptance({ can_decide: true })],
   remediation: [ACTION],
   acceptance_max_days: 365,
+  findings: [],
 };
 
 let routes: Record<string, Handler>;

@@ -145,7 +145,8 @@ def test_seed_is_idempotent_and_builds_a_consistent_register(
         assert states["Backup restore test of the orders database"] == "expired"
         assert states["MFA enforcement setting"] == "due_soon"
         assert [e.confidentiality for e in evidence].count("restricted") == 1
-        assert _count(db, EvidenceVersion, northwind.id) == 7
+        # 7 from the evidence seed, plus the imported APIShield report attached as evidence (M8).
+        assert _count(db, EvidenceVersion, northwind.id) == 8
         files = list(
             db.scalars(
                 select(EvidenceVersion).where(
@@ -154,7 +155,7 @@ def test_seed_is_idempotent_and_builds_a_consistent_register(
                 )
             )
         )
-        assert len(files) == 6
+        assert len(files) == 7
         for version in files:  # every generated file is really in the private store
             assert evidence_store.digest(str(version.storage_key)) == (
                 version.sha256,
@@ -243,3 +244,23 @@ def test_seeded_remediation_and_acceptances(
     risks = viewer.get(f"{base}/risks").json()["items"]
     accepted = {r["title"] for r in risks if r["acceptance"]["state"] == "active"}
     assert accepted == {"Card processor outage stops payments"}
+
+
+def test_seeded_findings_come_from_the_real_apishield_report(
+    world: World, evidence_store: LocalFsEvidenceStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with world.database.session_factory() as db:
+        assert seed_demo_cmd(db, evidence_store) == 0
+        assert "Imported the bundled APIShield report" in capsys.readouterr().out
+        northwind = db.scalar(select(Workspace).where(Workspace.slug == "northwind"))
+        assert northwind is not None
+    auditor = world.user("findingviewer")
+    world.add_member(northwind, auditor, WorkspaceRole.VIEWER)
+    viewer = world.login(auditor)
+    base = f"/api/workspaces/{northwind.id}"
+    rows = viewer.get(f"{base}/findings").json()["items"]
+    assert {f["rule_id"] for f in rows} == {"APS-BOLA-001", "APS-ROLE-001", "APS-DATA-001"}
+    bola = next(f for f in rows if f["rule_id"] == "APS-BOLA-001")
+    assert bola["risk"]["title"] == "Customers read each other's orders through the API"
+    (record,) = viewer.get(f"{base}/imports").json()
+    assert record["source_tool"] == "apishield" and record["evidence_id"] is not None

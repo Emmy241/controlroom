@@ -1,0 +1,232 @@
+{
+  "report_version": "1.0",
+  "generator": "APIShield 0.6",
+  "generated_at": "2026-11-30T09:47:33.084192+00:00",
+  "project": {
+    "id": "39178d96-98e8-41cb-8a1a-ea9fadb6ab5b",
+    "name": "Demo: Target Lab assessment",
+    "is_demo": true
+  },
+  "run": {
+    "id": "9991621a-cff8-4909-a02b-c2fa2a54e834",
+    "status": "completed",
+    "profile": "baseline",
+    "profile_description": "Read-only: GET requests only.",
+    "target_base_url": "http://target-lab:8000/fixed",
+    "confirmed_host": "target-lab",
+    "environment": {
+      "label": "Target lab (fixed)",
+      "authorisation_statement": "owner@demo.apishield.local confirmed on 2026-11-30 09:47 UTC that they are authorised to send security test traffic to target-lab."
+    },
+    "definition": {
+      "title": "APIShield Target Lab",
+      "version": "1.0.0",
+      "sha256": "850f4f61b12acd62ee9502edf24ceb7d4efab135466ab2527f39102b0e33ef0d"
+    },
+    "requested_by": "owner@demo.apishield.local",
+    "created_at": "2026-11-30T09:47:31.026991+00:00",
+    "started_at": "2026-11-30T09:47:31.780315+00:00",
+    "finished_at": "2026-11-30T09:47:31.858212+00:00",
+    "request_budget": 400,
+    "requests_used": 15,
+    "stopped_reason": null,
+    "failure_reason": null
+  },
+  "summary": {
+    "findings_total": 0,
+    "findings_by_severity": {
+      "critical": 0,
+      "high": 0,
+      "medium": 0,
+      "low": 0,
+      "info": 0
+    },
+    "tests_total": 13,
+    "tests_by_outcome": {
+      "finding": 0,
+      "passed": 8,
+      "inconclusive": 1,
+      "skipped": 4,
+      "error": 0
+    }
+  },
+  "coverage": {
+    "endpoints_in_definition": 8,
+    "identities": [
+      {
+        "label": "Alice",
+        "role": "user"
+      },
+      {
+        "label": "Bob",
+        "role": "user"
+      },
+      {
+        "label": "Carol",
+        "role": "admin"
+      }
+    ],
+    "checks": [
+      {
+        "check_id": "APS-AUTH-001",
+        "name": "Unauthenticated access to protected endpoints",
+        "version": "1.0",
+        "planned": 6,
+        "finding": 0,
+        "passed": 3,
+        "inconclusive": 0,
+        "skipped": 3,
+        "error": 0
+      },
+      {
+        "check_id": "APS-BOLA-001",
+        "name": "Object-level authorization (BOLA / IDOR)",
+        "version": "1.0",
+        "planned": 1,
+        "finding": 0,
+        "passed": 1,
+        "inconclusive": 0,
+        "skipped": 0,
+        "error": 0
+      },
+      {
+        "check_id": "APS-ROLE-001",
+        "name": "Role boundary on privileged operations",
+        "version": "1.0",
+        "planned": 1,
+        "finding": 0,
+        "passed": 1,
+        "inconclusive": 0,
+        "skipped": 0,
+        "error": 0
+      },
+      {
+        "check_id": "APS-DATA-001",
+        "name": "Sensitive data in responses",
+        "version": "1.0",
+        "planned": 5,
+        "finding": 0,
+        "passed": 3,
+        "inconclusive": 1,
+        "skipped": 1,
+        "error": 0
+      }
+    ],
+    "checks_not_in_profile": [
+      {
+        "check_id": "APS-MASS-001",
+        "name": "Mass assignment of privileged attributes",
+        "reason": "not part of the baseline profile"
+      },
+      {
+        "check_id": "APS-RATE-001",
+        "name": "Login rate limiting (observation)",
+        "reason": "not part of the baseline profile"
+      }
+    ]
+  },
+  "findings": [],
+  "results": [
+    {
+      "check_id": "APS-AUTH-001",
+      "method": "GET",
+      "path": "/admin/users",
+      "outcome": "passed",
+      "reason": "rejected with HTTP 401"
+    },
+    {
+      "check_id": "APS-AUTH-001",
+      "method": "GET",
+      "path": "/orders",
+      "outcome": "passed",
+      "reason": "rejected with HTTP 401"
+    },
+    {
+      "check_id": "APS-AUTH-001",
+      "method": "POST",
+      "path": "/orders",
+      "outcome": "skipped",
+      "reason": "state-changing method not exercised by this check"
+    },
+    {
+      "check_id": "APS-AUTH-001",
+      "method": "GET",
+      "path": "/orders/{order_id}",
+      "outcome": "skipped",
+      "reason": "requires path parameter values (not inferred by this check)"
+    },
+    {
+      "check_id": "APS-AUTH-001",
+      "method": "GET",
+      "path": "/users/me",
+      "outcome": "passed",
+      "reason": "rejected with HTTP 401"
+    },
+    {
+      "check_id": "APS-AUTH-001",
+      "method": "PATCH",
+      "path": "/users/me",
+      "outcome": "skipped",
+      "reason": "state-changing method not exercised by this check"
+    },
+    {
+      "check_id": "APS-BOLA-001",
+      "method": "GET",
+      "path": "/orders/{order_id}",
+      "outcome": "passed",
+      "reason": "cross-user request denied with HTTP 404"
+    },
+    {
+      "check_id": "APS-DATA-001",
+      "method": "GET",
+      "path": "/admin/users",
+      "outcome": "inconclusive",
+      "reason": "no successful response to inspect (HTTP 403)"
+    },
+    {
+      "check_id": "APS-DATA-001",
+      "method": "GET",
+      "path": "/health",
+      "outcome": "passed",
+      "reason": "no sensitive fields detected"
+    },
+    {
+      "check_id": "APS-DATA-001",
+      "method": "GET",
+      "path": "/orders",
+      "outcome": "passed",
+      "reason": "no sensitive fields detected"
+    },
+    {
+      "check_id": "APS-DATA-001",
+      "method": "GET",
+      "path": "/orders/{order_id}",
+      "outcome": "skipped",
+      "reason": "requires path, query or header parameter values"
+    },
+    {
+      "check_id": "APS-DATA-001",
+      "method": "GET",
+      "path": "/users/me",
+      "outcome": "passed",
+      "reason": "no sensitive fields detected"
+    },
+    {
+      "check_id": "APS-ROLE-001",
+      "method": "GET",
+      "path": "/admin/users",
+      "outcome": "passed",
+      "reason": "regular role denied with HTTP 403"
+    }
+  ],
+  "limitations": [
+    "This is an automated, bounded test of operations declared in the imported API definition, run against one authorised environment. It is not a penetration test.",
+    "The absence of findings is not proof of security: see coverage and skipped tests.",
+    "Results reflect the target at the time of the run and the identities used.",
+    "Only GET/HEAD requests are sent, except MASS-001 and RATE-001 in the extended profile.",
+    "ROLE-001 identifies administrative operations by path segment or tag (heuristic).",
+    "DATA-001 inspects JSON responses of parameter-free GET operations only.",
+    "Path parameter values are discovered from collection endpoints only.",
+    "A passed result means the control held for the tested object and identities, not that the endpoint is secure in general."
+  ]
+}

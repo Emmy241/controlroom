@@ -19,6 +19,8 @@ import { RisksPage } from "../features/register/RisksPage";
 import { RemediationDetailPage } from "../features/remediation/RemediationDetailPage";
 import { RemediationPage } from "../features/remediation/RemediationPage";
 import { ReportsPage } from "../features/reports/ReportsPage";
+import { FindingDetailPage } from "../features/findings/FindingDetailPage";
+import { ImportsPage } from "../features/findings/ImportsPage";
 import { SettingsPage } from "../features/settings/SettingsPage";
 import { WorkspaceProvider, useWorkspace } from "../features/workspaces/WorkspaceProvider";
 import { NAV_ITEMS } from "./navigation";
@@ -49,6 +51,8 @@ function AuthGate() {
 }
 
 function crumbFor(pathname: string): string {
+  if (pathname.startsWith("/settings/imports") || pathname.startsWith("/findings"))
+    return "Settings / Imports";
   if (pathname.startsWith("/settings")) return "Settings";
   if (pathname.startsWith("/risks")) return "Risks";
   if (pathname.startsWith("/assets")) return "Assets";
@@ -203,6 +207,8 @@ function Shell() {
             <Route path="/evidence/:evidenceId" element={<EvidenceDetailPage />} />
             <Route path="/reports" element={<ReportsPage />} />
             <Route path="/settings" element={<SettingsPage />} />
+            <Route path="/settings/imports" element={<ImportsPage />} />
+            <Route path="/findings/:findingId" element={<FindingDetailPage />} />
             <Route path="*" element={<EmptyState title="Page not found" />} />
           </Routes>
         </main>

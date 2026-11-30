@@ -30,6 +30,7 @@ from app.routers import snapshot
 from app.schemas import (
     EFFECTIVENESS_NOTE,
     INTEGRITY_NOTE,
+    TOOL_SEVERITY_NOTE,
     OverviewOut,
     RatingOut,
     TileOut,
@@ -248,7 +249,19 @@ def executive(db: DbDep, s: snapshot.Snapshot) -> dict[str, Any]:
             for e in s.evidence
             if s.freshness(e) in ("expired", "due_soon")
         ],
-        "notes": [ORDINAL_NOTE, EFFECTIVENESS_NOTE, INTEGRITY_NOTE],
+        "external_findings": [
+            {
+                "ref": f.ref,
+                "title": f.title,
+                "tool": f.source_tool,
+                "tool_severity": f.severity,
+                "status_in_source": f.status_in_source,
+                "risk": risks[f.risk_id].ref if f.risk_id in risks else None,
+            }
+            for f in s.findings
+            if f.status_in_source != "resolved"
+        ],
+        "notes": [ORDINAL_NOTE, EFFECTIVENESS_NOTE, INTEGRITY_NOTE, TOOL_SEVERITY_NOTE],
         "limitations": LIMITATIONS,
     }
 
@@ -354,6 +367,26 @@ def render_markdown(report: dict[str, Any]) -> str:
             [
                 (e["ref"], e["title"], e["source"], e["owner"], e["review_by"], e["freshness"])
                 for e in report["stale_evidence"]
+            ],
+        )
+    else:
+        add("None.")
+    add("")
+    add("## Imported findings not resolved in source")
+    add("")
+    if report["external_findings"]:
+        lines += md_table(
+            ["Finding", "Title", "Tool", "Tool severity", "Status in source", "Linked risk"],
+            [
+                (
+                    f["ref"],
+                    f["title"],
+                    f["tool"],
+                    f["tool_severity"],
+                    f["status_in_source"],
+                    f["risk"] or "not linked",
+                )
+                for f in report["external_findings"]
             ],
         )
     else:

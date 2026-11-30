@@ -1,4 +1,6 @@
 import { expect, test } from "@playwright/test";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 // The real stack through nginx. The journey grows with each milestone.
 // Required env: E2E_EMAIL / E2E_PASSWORD (owner of a workspace), E2E_MEMBER_EMAIL (another user).
@@ -558,4 +560,67 @@ test("overview figures link to lists with the same count; reports download as at
   expect(md).toContain("# Executive risk and control assurance report");
   expect(md).toContain("not probabilities");
   expect(md).not.toContain("<script>");
+});
+
+const FIXTURES = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "../../contracts/finding-exchange/v1/fixtures",
+);
+
+test("import real APIShield findings, act on one, re-import the fixed run", async ({ page }) => {
+  const day = (offset: number) =>
+    new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+  await signIn(page);
+  const me = ((await page.locator(`[title="${EMAIL}"]`).textContent()) ?? "").trim();
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
+  await page.getByRole("link", { name: "Imports and findings" }).click();
+  await expect(page.getByRole("heading", { name: "Imports" })).toBeVisible();
+
+  const upload = page.getByRole("region", { name: "Import a findings file" });
+  async function importFile(name: string) {
+    await upload.getByLabel(/Findings file/).setInputFiles(path.join(FIXTURES, name));
+    await upload.getByRole("button", { name: "Preview import" }).click();
+    const preview = upload.getByRole("region", { name: "Import preview" });
+    await expect(preview.getByText(/Nothing has been imported yet/)).toBeVisible();
+    await expect(preview.getByText("apishield", { exact: true })).toBeVisible();
+    await preview.getByRole("button", { name: "Import findings" }).click();
+    await expect(upload.getByText(/Imported as IMP-\d+\./)).toBeVisible();
+  }
+
+  await importFile("apishield-report-v1.0-vuln.json");
+  const findings = page.getByRole("list", { name: "Findings" });
+  const bola = findings.getByRole("link", { name: /Object-level authorization bypass \(BOLA\)/ });
+  await expect(bola).toBeVisible();
+  await bola.click();
+  await expect(page.getByText(/not a business risk rating/)).toBeVisible();
+  await expect(page.getByText("tool severity: high")).toBeVisible();
+  // Tool text is plain text: no link points outside the app.
+  for (const href of await page
+    .locator("main a")
+    .evaluateAll((as) => as.map((a) => a.getAttribute("href") ?? ""))) {
+    expect(href.startsWith("/")).toBe(true);
+  }
+
+  const form = page.getByRole("form", { name: "Create remediation from finding" });
+  await selectByText(form.getByLabel(/^Owner/), me);
+  await form.getByLabel(/^Due date/).fill(day(30));
+  await form.getByRole("button", { name: "Create remediation action" }).click();
+  await expect(
+    page.getByRole("heading", { name: /RMD-\d+ Fix: Object-level authorization/ }),
+  ).toBeVisible();
+  const actionUrl = page.url();
+
+  // The fixed run re-tested BOLA and it passes: resolved in source, but the action stays open.
+  await page.goto("/settings/imports");
+  await importFile("apishield-report-v1.0-fixed.json");
+  await page.getByRole("list", { name: "Findings" }).getByRole("link", { name: /BOLA/ }).click();
+  const findingPage = page.getByRole("article", { name: /Object-level authorization bypass/ });
+  await expect(findingPage.getByText(/^.?Resolved in source$/).first()).toBeVisible();
+  await page.goto(actionUrl);
+  await expect(page.getByText(/^.?Open$/).first()).toBeVisible();
+  await expect(page.getByText("Closed (validated)")).toHaveCount(0);
+
+  // Leave the workspace as the vulnerable run found it, so the journey can run again.
+  await page.goto("/settings/imports");
+  await importFile("apishield-report-v1.0-vuln.json");
 });

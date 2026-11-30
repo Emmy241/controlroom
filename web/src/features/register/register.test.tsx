@@ -60,6 +60,7 @@ const RISK = {
   acceptances: [],
   remediation: [],
   acceptance_max_days: 365,
+  findings: [],
 };
 const ASSET = {
   id: "a1",
@@ -351,7 +352,7 @@ describe("assets", () => {
   it("explains a refused cycle and labels former owners", async () => {
     routes["GET /api/workspaces/w1/assets/a1"] = () => ({
       status: 200,
-      body: { ...ASSET, depends_on: [], depended_on_by: [], risks: [] },
+      body: { ...ASSET, depends_on: [], depended_on_by: [], risks: [], findings: [] },
     });
     routes["GET /api/workspaces/w1/assets?limit=200"] = () => ({
       status: 200,

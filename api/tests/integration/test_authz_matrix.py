@@ -15,6 +15,7 @@ from __future__ import annotations
 import re
 import uuid
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -25,6 +26,11 @@ from app.models import Permission, WorkspaceRole
 from tests.integration.conftest import Actor, World
 
 pytestmark = pytest.mark.integration
+
+VULN = (
+    Path(__file__).resolve().parents[3]
+    / "contracts/finding-exchange/v1/fixtures/apishield-report-v1.0-vuln.json"
+).read_bytes()
 
 
 @dataclass(frozen=True)
@@ -391,6 +397,42 @@ ROUTES = [
     Route(
         "GET", "/api/workspaces/{t}/reports/evidence-freshness.csv", Permission.WORKSPACE_READ, 200
     ),
+    # --- M8: finding import ---
+    Route(
+        "POST", "/api/workspaces/{t}/imports/preview", Permission.RECORDS_EDIT, 200, content=VULN
+    ),
+    # A forged token: authorised callers reach the confirm check (409); nothing is imported.
+    Route(
+        "POST",
+        "/api/workspaces/{t}/imports?confirm_token=9999999999.forged",
+        Permission.RECORDS_EDIT,
+        409,
+        content=VULN,
+    ),
+    Route("GET", "/api/workspaces/{t}/imports", Permission.WORKSPACE_READ, 200),
+    Route("GET", "/api/workspaces/{t}/findings", Permission.WORKSPACE_READ, 200),
+    Route("GET", "/api/workspaces/{t}/findings/{fd}", Permission.WORKSPACE_READ, 200),
+    Route(
+        "PATCH",
+        "/api/workspaces/{t}/findings/{fd}",
+        Permission.RECORDS_EDIT,
+        200,
+        {"asset_id": "{a}"},
+    ),
+    Route(
+        "POST",
+        "/api/workspaces/{t}/findings/{fd}/risk",
+        Permission.RECORDS_EDIT,
+        201,
+        {"owner_user_id": "{o}", "review_date": "2027-06-30"},
+    ),
+    Route(
+        "POST",
+        "/api/workspaces/{t}/findings/{fd}/remediation",
+        Permission.RECORDS_EDIT,
+        201,
+        {"owner_user_id": "{o}", "due_date": "2027-06-30"},
+    ),
 ]
 
 # Placeholder -> OpenAPI path parameter (for the route-coverage guard).
@@ -416,6 +458,7 @@ PLACEHOLDERS = {
     "{ra3}": "{risk_id}",
     "{acc}": "{acceptance_id}",
     "{acc3}": "{acceptance_id}",
+    "{fd}": "{finding_id}",
 }
 # DELETE /risks/{r}/assets/{a3} names its second parameter asset_id, not to_asset_id.
 PARAM_OVERRIDES = {
@@ -435,6 +478,8 @@ SNAPSHOT_SUFFIXES = (
     "/assessments",
     "/remediation",
     "/acceptances",
+    "/findings",
+    "/imports",
 )
 MEMBER_ROLES = [role.value for role in WorkspaceRole]
 CALLERS = ["anonymous", "outsider", "other_workspace_owner", *MEMBER_ROLES]
@@ -469,6 +514,7 @@ def scenario(world: World) -> Scenario:
     ids.update(
         _governance_fixture(members["owner"], approver, str(workspace.id), str(target.id), ids)
     )
+    ids["fd"] = _finding_fixture(members["owner"], str(workspace.id))
     return Scenario(members, outsider, other_owner, str(workspace.id), str(target.id), world, ids)
 
 
@@ -702,6 +748,22 @@ def _governance_fixture(
         "acc3": acc3,
         "ap": str(approver.user.id),
     }
+
+
+def _finding_fixture(owner: Actor, workspace_id: str) -> str:
+    """Imports the real APIShield vuln report and returns one finding's id."""
+    base = f"/api/workspaces/{workspace_id}"
+    headers = {**owner.headers(), "Content-Type": "application/json"}
+    preview = owner.client.post(f"{base}/imports/preview", content=VULN, headers=headers)
+    assert preview.status_code == 200, preview.text
+    done = owner.client.post(
+        f"{base}/imports",
+        params={"confirm_token": preview.json()["confirm_token"]},
+        content=VULN,
+        headers=headers,
+    )
+    assert done.status_code == 201, done.text
+    return str(owner.get(f"{base}/findings").json()["items"][0]["id"])
 
 
 def _fill(value: Any, ids: dict[str, str]) -> Any:

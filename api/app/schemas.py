@@ -241,6 +241,7 @@ class AssetDetailOut(AssetOut):
     depends_on: list[AssetBrief]
     depended_on_by: list[AssetBrief]
     risks: list[RiskBrief]
+    findings: list[FindingBrief] = Field(default_factory=list)  # M8
 
 
 class DependencyAdd(StrictModel):
@@ -308,6 +309,7 @@ class RiskDetailOut(RiskOut):
     acceptances: list[AcceptanceOut] = Field(default_factory=list)
     remediation: list[RemediationOut] = Field(default_factory=list)
     acceptance_max_days: int = 365
+    findings: list[FindingBrief] = Field(default_factory=list)  # M8
 
 
 class RiskAssetLink(StrictModel):
@@ -761,6 +763,14 @@ AcceptanceStateValue = Literal[
 ]
 
 
+class FindingBrief(BaseModel):
+    id: uuid.UUID
+    ref: str
+    title: str
+    source_tool: str
+    status_in_source: Literal["open", "resolved", "not_retested"]
+
+
 class RemediationCreate(StrictModel):
     title: Title
     description: OptionalText = ""
@@ -818,6 +828,7 @@ class RemediationOut(BaseModel):
     description: str
     risk: RiskBrief | None
     control: ControlBrief | None
+    finding: FindingBrief | None = None  # M8
     owner: OwnerOut
     due_date: date
     status: RemediationStatusValue
@@ -920,3 +931,114 @@ class OverviewOut(BaseModel):
     top_risks: list[TopRiskOut]
     controls_effectiveness: dict[str, int]
     effectiveness_note: str = EFFECTIVENESS_NOTE
+
+
+# --- Imported findings (M8, ADR-008) ---------------------------------------------------------
+
+FindingStatusValue = Literal["open", "resolved", "not_retested"]
+SeverityValue = Literal["info", "low", "medium", "high", "critical"]
+TOOL_SEVERITY_NOTE = (
+    "Severity is the tool's technical rating, not a business risk rating. Link the finding to "
+    "a risk and rate the risk on the matrix."
+)
+
+
+class ImportSample(BaseModel):
+    key: str
+    title: str
+    severity: str
+
+
+class ImportPreviewOut(BaseModel):
+    """Nothing has been written. Confirm with `confirm_token` and the same file."""
+
+    tool: str
+    input_format: str
+    format_version: str
+    run_id: str
+    generated_at: str
+    is_demo: bool
+    file_sha256: str
+    file_size: int
+    findings_in_file: int
+    counts: dict[str, int]
+    samples: dict[str, list[ImportSample]]
+    warnings: list[str]
+    limitations: list[str]
+    confirm_token: str
+    expires_at: datetime
+
+
+class FindingImportOut(BaseModel):
+    id: uuid.UUID
+    ref: str
+    source_tool: str
+    source_format: str
+    format_version: str
+    source_run_id: str
+    source_generated_at: str
+    source_is_demo: bool
+    file_sha256: str
+    file_size: int
+    counts: dict[str, int]
+    warnings: int
+    evidence_id: uuid.UUID | None
+    imported_by: uuid.UUID | None
+    imported_at: datetime
+
+
+class FindingOut(BaseModel):
+    id: uuid.UUID
+    ref: str
+    source_tool: str
+    source_key: str
+    rule_id: str
+    rule_version: str
+    title: str
+    severity: SeverityValue
+    confidence: Literal["low", "medium", "high"]
+    status_in_source: FindingStatusValue
+    asset_type: str
+    asset_identifier: str
+    asset_display: str
+    asset: AssetBrief | None
+    risk: RiskBrief | None
+    first_seen_at: datetime
+    last_seen_at: datetime
+    status_changed_at: datetime
+
+
+class FindingDetailOut(FindingOut):
+    observed: str
+    inference: str
+    impact: str
+    remediation_hint: str
+    verification: str
+    framework_hints: list[str]
+    remediation: list[RemediationOut]
+    severity_note: str = TOOL_SEVERITY_NOTE
+
+
+class FindingLink(StrictModel):
+    """Set or clear (null) the linked asset and/or risk."""
+
+    asset_id: uuid.UUID | None = None
+    risk_id: uuid.UUID | None = None
+
+    @model_validator(mode="after")
+    def _something(self) -> FindingLink:
+        if not self.model_fields_set:
+            raise ValueError("provide asset_id and/or risk_id")
+        return self
+
+
+class FindingRiskCreate(StrictModel):
+    owner_user_id: uuid.UUID
+    review_date: date
+    title: Title | None = None
+
+
+class FindingRemediationCreate(StrictModel):
+    owner_user_id: uuid.UUID
+    due_date: date
+    title: Title | None = None

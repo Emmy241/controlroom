@@ -30,6 +30,7 @@ APPEND_ONLY_TABLES = (
     "test_records",
     "test_evidence",
     "remediation_validation_evidence",
+    "finding_imports",
 )
 READ_ONLY_TABLES = ("alembic_version", "framework_refs")
 

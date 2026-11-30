@@ -2,7 +2,13 @@
 
 A lightweight workspace that connects business assets, risks, controls, assessments, evidence and remediation, so that every assurance claim traces back to records. **A control is not effective merely because a policy document exists.** Effectiveness is derived from completed tests and current evidence, never typed in.
 
-> **Status: M8 (finding import: finding-exchange v1 and the APIShield adapter).**
+> **Status: M9, release. Every SPEC acceptance criterion is mapped to its tests in [docs/acceptance.md](docs/acceptance.md).**
+> * **One Playwright journey covers the PLAN flow end to end:** sign in, then create an asset, a risk and a control, and link them; rate the inherent risk; upload evidence; assess design and operating effectiveness; rate the residual; request an acceptance that a second owner approves; export the reports. It ends by deleting its workspace through the dry run.
+> * **Workspace deletion:** owners only. A dry run lists every table's count and the stored files, the workspace name must be typed, and a stale preview is refused. The audit trail is kept.
+> * **Case study:** [evidence swapped after sign-off](docs/case-study.md), with its regression test and screenshots. **Operator guide:** [docs/operator-guide.md](docs/operator-guide.md).
+> * **`scripts/demo.sh`** starts a seeded demo from a clean clone. CI gains a `contracts` job for the finding-exchange fixtures.
+>
+> **Earlier, M8 (finding import: finding-exchange v1 and the APIShield adapter).**
 > * **Findings come in through one versioned contract** (`contracts/finding-exchange/v1/`) or an APIShield `report.json` 1.0. The bundled fixtures are real output of APIShield, AgentGuard and CloudScope.
 > * **Preview, then import.** The preview writes nothing; the import needs the preview's token and the same file, and is audited with the file's hash and the counts only.
 > * **Honest re-import:** a finding is resolved only when the tool re-tested it and it passed, and one the tool skipped is *not re-tested*, never fixed.
@@ -83,11 +89,17 @@ A lightweight workspace that connects business assets, risks, controls, assessme
 > * **Least-privilege database role from day one (ADR-004).** The API connects as a role that owns nothing and cannot change the schema. This is tested and re-checked live in CI.
 > * **Hardened database image:** Postgres 17.11 by digest, patched packages, no `gosu`, runs as `postgres`. Trivy scans every image.
 >
-> Next: release hardening (M9). See [PLAN.md](PLAN.md).
+> The milestone plan is complete. See [PLAN.md](PLAN.md).
 
 ## Quick start
 
-You need Docker with Compose v2.
+You need Docker with Compose v2, curl and Python 3. The demo script generates `.env`, starts the stack and seeds synthetic demo workspaces:
+
+```bash
+./scripts/demo.sh
+```
+
+Or by hand:
 
 ```bash
 cp .env.example .env
@@ -95,7 +107,7 @@ cp .env.example .env
 #   python -c "import secrets; print(secrets.token_urlsafe(48))"
 docker compose up -d --build
 curl http://127.0.0.1:8080/api/readyz
-# {"status":"ready","checks":{"database":"ok"}}
+# {"status":"ready","checks":{"database":"ok","evidence_store":"ok"}}
 ```
 
 Open <http://127.0.0.1:8080>.
@@ -110,6 +122,9 @@ Open <http://127.0.0.1:8080>.
 
 ## Documentation
 
+* [Operator guide](docs/operator-guide.md)
+* [Acceptance criteria and evidence](docs/acceptance.md)
+* [Case study: evidence swapped after sign-off](docs/case-study.md)
 * [Architecture](docs/architecture.md)
 * [Threat model](docs/threat-model.md)
 * [Limitations](docs/limitations.md)

@@ -114,6 +114,16 @@ class RemovalPreviewOut(BaseModel):
     confirm_with: str = Field(description="Type this value to confirm")
 
 
+class WorkspaceDeletionPreviewOut(BaseModel):
+    """Dry run of a workspace deletion (ADR-007): row counts per table (only tables with
+    rows), stored files and bytes. The audit trail is kept and is not counted."""
+
+    impact: dict[str, object]
+    confirm_token: str
+    expires_at: datetime
+    confirm_with: str = Field(description="Type the workspace name to confirm")
+
+
 class MemberRemoval(StrictModel):
     confirm_token: str = Field(max_length=128)
     confirm: str = Field(max_length=254)

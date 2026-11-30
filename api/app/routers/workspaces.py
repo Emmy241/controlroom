@@ -2,26 +2,31 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter, HTTPException, Query, Response, status
+from fastapi import APIRouter, HTTPException, Query, Request, Response, status
 
+from app.evidence.store import EvidenceStore
 from app.models import ROLE_PERMISSIONS, Workspace, WorkspaceMember, WorkspaceRole
 from app.schemas import (
     AuditEventOut,
+    ConfirmedDeletion,
     MemberAdd,
     MemberOut,
     MemberRemoval,
     MemberUpdate,
     RemovalPreviewOut,
+    WorkspaceDeletionPreviewOut,
     WorkspaceOut,
 )
 from app.security.deps import (
     AuditReader,
     AuthDep,
+    DataDeleter,
     DbDep,
     MembersManager,
     SettingsDep,
     WorkspaceReader,
 )
+from app.services import workspace_deletion
 from app.services import workspaces as svc
 
 router = APIRouter(prefix="/workspaces", tags=["workspaces"])
@@ -62,6 +67,61 @@ def list_workspaces(auth: AuthDep, db: DbDep) -> list[WorkspaceOut]:
 @router.get("/{workspace_id}", response_model=WorkspaceOut)
 def get_workspace(access: WorkspaceReader) -> WorkspaceOut:
     return _workspace_out(access.workspace, access.role)
+
+
+@router.post("/{workspace_id}/delete-preview", response_model=WorkspaceDeletionPreviewOut)
+def preview_workspace_deletion(
+    access: DataDeleter, db: DbDep, settings: SettingsDep
+) -> WorkspaceDeletionPreviewOut:
+    """Dry run (ADR-007): changes nothing except an audit row. Returns every table's count, the
+    stored files and a 5-minute confirm token bound to this owner and this impact."""
+    impact, token, expires_at = workspace_deletion.preview(
+        db,
+        secret_key=settings.secret_key.get_secret_value(),
+        actor=access.user,
+        workspace=access.workspace,
+    )
+    return WorkspaceDeletionPreviewOut(
+        impact=impact,
+        confirm_token=token,
+        expires_at=expires_at,
+        confirm_with=access.workspace.name,
+    )
+
+
+@router.delete(
+    "/{workspace_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses={409: {"description": "Preview expired, invalid or impact changed"}},
+)
+def delete_workspace(
+    body: ConfirmedDeletion,
+    request: Request,
+    access: DataDeleter,
+    db: DbDep,
+    settings: SettingsDep,
+) -> Response:
+    store: EvidenceStore = request.app.state.evidence_store
+    try:
+        workspace_deletion.delete_workspace(
+            db,
+            secret_key=settings.secret_key.get_secret_value(),
+            actor=access.user,
+            workspace=access.workspace,
+            store=store,
+            confirm_token=body.confirm_token,
+            confirm=body.confirm,
+        )
+    except workspace_deletion.ConfirmationError:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "The confirmation is invalid, expired or the impact has changed. Preview again.",
+        ) from None
+    except workspace_deletion.TypedConfirmationError:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "Type the workspace name to confirm."
+        ) from None
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get("/{workspace_id}/members", response_model=list[MemberOut])

@@ -624,3 +624,283 @@ test("import real APIShield findings, act on one, re-import the fixed run", asyn
   await page.goto("/settings/imports");
   await importFile("apishield-report-v1.0-vuln.json");
 });
+
+// --- M9: the PLAN journey, end to end, in a workspace of its own that it deletes at the end ---
+
+const JOURNEY_WORKSPACE = process.env.E2E_JOURNEY_WORKSPACE ?? "";
+
+async function shot(
+  page: import("@playwright/test").Page,
+  name: string,
+  only?: import("@playwright/test").Locator,
+) {
+  // Documentation screenshots (docs/screenshots/), taken only when asked for.
+  const dir = process.env.E2E_SCREENSHOTS;
+  if (!dir) return;
+  const path = `${dir}/${name}.png`;
+  await (only ? only.screenshot({ path }) : page.screenshot({ path, fullPage: true }));
+}
+
+test("full journey: register, evidence, assessment, accepted residual, report, workspace deleted", async ({
+  page,
+  browser,
+}) => {
+  // CI always runs it; locally it needs a throwaway workspace (the journey deletes it).
+  if (!JOURNEY_WORKSPACE && process.env.CI) throw new Error("E2E_JOURNEY_WORKSPACE must be set");
+  test.skip(!JOURNEY_WORKSPACE, "set E2E_JOURNEY_WORKSPACE to a throwaway workspace");
+  test.setTimeout(180_000);
+  const tag = Date.now().toString(36);
+  const day = (offset: number) =>
+    new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+  await signIn(page);
+  const me = ((await page.locator(`[title="${EMAIL}"]`).textContent()) ?? "").trim();
+  await selectByText(page.getByLabel("Workspace"), JOURNEY_WORKSPACE);
+  const listed = (await (await page.request.get("/api/workspaces")).json()) as {
+    id: string;
+    name: string;
+  }[];
+  const journeyId = listed.find((w) => w.name === JOURNEY_WORKSPACE)?.id ?? "";
+  expect(journeyId).toBeTruthy();
+  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+
+  // A second owner: the control's owner and, later, the independent approver.
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
+  await expect(page.getByRole("heading", { name: JOURNEY_WORKSPACE })).toBeVisible();
+  const addMember = page.getByRole("form", { name: "Add member" });
+  await addMember.getByLabel(/Member email/).fill(MEMBER_EMAIL);
+  await addMember.getByLabel("Role").selectOption("owner");
+  await addMember.getByRole("button", { name: "Add member" }).click();
+  await expect(page.getByRole("row").filter({ hasText: MEMBER_EMAIL })).toBeVisible();
+
+  // 1. Asset, control and risk, linked.
+  await page.getByRole("link", { name: "Assets", exact: true }).click();
+  await page.getByRole("button", { name: "New asset" }).click();
+  const assetForm = page.getByRole("form", { name: "New asset" });
+  await assetForm.getByLabel(/^Name/).fill(`Card payments API ${tag}`);
+  await selectByText(assetForm.getByLabel(/^Owner/), me);
+  await assetForm.getByRole("button", { name: "Create asset" }).click();
+  await expect(
+    page.getByRole("heading", { name: new RegExp(`Card payments API ${tag}`) }),
+  ).toBeVisible();
+
+  await page.getByRole("link", { name: "Controls", exact: true }).click();
+  await page.getByRole("button", { name: "New control" }).click();
+  const controlForm = page.getByRole("form", { name: "New control" });
+  await controlForm.getByLabel(/^Title/).fill(`Object-level authorisation ${tag}`);
+  await controlForm
+    .getByLabel(/^Control statement/)
+    .fill("Every handler checks the caller owns the object.");
+  await controlForm.getByLabel(/^Objective/).fill("Prevent cross-customer data access.");
+  const controlOwner = controlForm.getByLabel(/^Owner/);
+  const memberValue = await controlOwner
+    .locator("option:not([disabled])")
+    .evaluateAll(
+      (opts, name) =>
+        opts.find((o) => o.getAttribute("value") && o.textContent !== name)?.getAttribute("value"),
+      me,
+    );
+  await controlOwner.selectOption(memberValue ?? "");
+  await controlForm.getByRole("button", { name: "Create control" }).click();
+  await expect(page.getByText("This control has never been assessed.")).toBeVisible();
+  const controlUrl = page.url();
+
+  await page.getByRole("link", { name: "Risks", exact: true }).click();
+  await page.getByRole("button", { name: "New risk" }).click();
+  const riskForm = page.getByRole("form", { name: "New risk" });
+  await riskForm.getByLabel(/^Title/).fill(`Customers read each other's payments ${tag}`);
+  for (const field of ["Scenario", "Threat", "Vulnerability", "Impact"]) {
+    await riskForm.getByLabel(new RegExp(`^${field}`)).fill(`${field} for the release journey`);
+  }
+  await selectByText(riskForm.getByLabel(/^Owner/), me);
+  await riskForm.getByLabel(/^Review by/).fill("2027-06-30");
+  await riskForm.getByRole("button", { name: "Create risk" }).click();
+  await expect(
+    page.getByRole("heading", { name: new RegExp(`Customers read each other's payments ${tag}`) }),
+  ).toBeVisible();
+  const riskUrl = page.url();
+  const assets = page.getByRole("region", { name: /^Assets/ });
+  await selectByText(assets.getByLabel(/Link an asset/), new RegExp(tag));
+  await assets.getByRole("button", { name: "Link" }).click();
+  await expect(
+    assets.getByRole("link", { name: new RegExp(`Card payments API ${tag}`) }),
+  ).toBeVisible();
+  const controls = page.getByRole("region", { name: /^Controls/ });
+  await selectByText(controls.getByLabel(/Link a control/), new RegExp(tag));
+  await controls.getByRole("button", { name: "Link" }).click();
+  await expect(controls.getByText("Not tested (never assessed)")).toBeVisible();
+
+  // 2. Inherent rating, with rationale, on the ordinal matrix.
+  const ratings = page.getByRole("region", { name: "Ratings" });
+  const rateForm = ratings.getByRole("form", { name: "Add rating" });
+  async function rate(kind: string, likelihood: string, why: string) {
+    await rateForm.getByLabel(/^Kind/).selectOption(kind);
+    await rateForm.getByLabel(/^Likelihood/).selectOption(likelihood);
+    await rateForm.getByLabel(/^Impact/).selectOption("4");
+    await rateForm.getByLabel(/^Rationale/).fill(why);
+    await rateForm.getByRole("button", { name: "Add rating" }).click();
+  }
+  await rate("inherent", "4", "Payment IDs are sequential and probed daily by scanners.");
+  await expect(
+    ratings.getByText("Likelihood 4 (Likely) × Impact 4 (Major) → High").first(),
+  ).toBeVisible();
+
+  // 3. Evidence with a file, its checksum verified.
+  await page.getByRole("link", { name: "Evidence", exact: true }).click();
+  await page.getByRole("button", { name: "New evidence" }).click();
+  const evidenceForm = page.getByRole("form", { name: "New evidence" });
+  await evidenceForm.getByLabel(/^Title/).fill(`Authorisation test run ${tag}`);
+  await evidenceForm.getByLabel(/^Source \(required\)/).fill("APIShield baseline scan export");
+  await evidenceForm.getByLabel(/^Source kind/).selectOption("tool_report");
+  await selectByText(evidenceForm.getByLabel(/^Owner/), me);
+  await evidenceForm.getByLabel(/^Confidentiality/).selectOption("internal");
+  await evidenceForm.getByLabel(/^Collected on/).fill(day(0));
+  await evidenceForm.getByLabel(/^Review by/).fill("2030-01-31");
+  await evidenceForm.getByRole("button", { name: "Create evidence" }).click();
+  const addVersion = page.getByRole("form", { name: "Add a version" });
+  await addVersion.getByLabel(/^File/).setInputFiles({
+    name: "authz-run.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from(`operation,caller,result\nGET /orders/{id},other-customer,denied-${tag}\n`),
+  });
+  await addVersion.getByRole("button", { name: "Add version" }).click();
+  const versions = page.getByRole("list", { name: "Evidence versions" });
+  await versions.getByRole("button", { name: "Verify checksum" }).click();
+  await expect(versions.getByText("Checksum verified")).toBeVisible();
+  await shot(page, "evidence-detail");
+
+  // 4. Assess design and operating effectiveness, each test bound to the evidence.
+  await page.goto(controlUrl);
+  await page.getByRole("link", { name: "New assessment of this control" }).click();
+  const newAssessment = page.getByRole("form", { name: "New assessment" });
+  await newAssessment.getByLabel(/^Period start/).fill(day(-30));
+  await newAssessment.getByLabel(/^Period end/).fill(day(0));
+  await selectByText(newAssessment.getByLabel(/^Assessor/), me);
+  await newAssessment.getByRole("button", { name: "Create assessment" }).click();
+  await expect(
+    page.getByRole("heading", { name: new RegExp(`ASM-\\d+ Object-level authorisation ${tag}`) }),
+  ).toBeVisible();
+
+  async function recordTest(kind: "design" | "operating", sample: string, observed: string) {
+    await page.getByRole("button", { name: "Record a test" }).click();
+    const form = page.getByRole("form", { name: "Record a test" });
+    await form.getByLabel(/^Kind/).selectOption(kind);
+    await form.getByLabel(/^Procedure/).fill(`${kind} test: request another customer's objects.`);
+    await form.getByLabel(/^Population \(required\)/).fill("Object-scoped API operations");
+    await form.getByLabel(/^Sample size/).fill(sample);
+    await form
+      .getByLabel(/^Sampling method/)
+      .fill(kind === "design" ? "Walkthrough" : "Random sample");
+    await form.getByLabel(/^Expected result/).fill("Every cross-customer request is denied.");
+    await form.getByLabel(/^Observed result/).fill(observed);
+    await form.getByLabel(/^Performed on/).fill(day(0));
+    await selectByText(form.getByLabel(/^Evidence/), new RegExp(`Authorisation test run ${tag}`));
+    await form.getByRole("button", { name: "Bind version" }).click();
+    await form.getByRole("button", { name: "Record test" }).click();
+    await expect(form).toHaveCount(0);
+  }
+  await recordTest("design", "1", "The ownership check is in the shared handler middleware.");
+  await recordTest("operating", "25", "25 of 25 sampled cross-customer requests were denied.");
+  await expect(page.getByRole("region", { name: "Test records (2)" })).toBeVisible();
+  const conclude = page.getByRole("form", { name: "Conclude assessment" });
+  await conclude.getByLabel(/^Design effectiveness/).selectOption("effective");
+  await conclude.getByLabel(/^Operating effectiveness/).selectOption("effective");
+  await conclude
+    .getByLabel(/^Design rationale/)
+    .fill("The walkthrough confirmed the check on every handler.");
+  await conclude
+    .getByLabel(/^Operating rationale/)
+    .fill("A 25-request sample was denied with no exceptions.");
+  await conclude.getByRole("button", { name: "Record conclusion" }).click();
+  const conclusion = page.getByRole("region", { name: "Conclusion" });
+  await expect(conclusion.getByText("Design: Effective")).toBeVisible();
+  await expect(conclusion.getByText("Operating: Effective")).toBeVisible();
+  await shot(page, "assessment");
+
+  // 5. Residual rating: the lower band is now supported by a tested, effective control.
+  await page.goto(riskUrl);
+  await rate("residual", "2", "Ownership checks tested effective on every handler.");
+  await expect(ratings.getByText(/Reduction supported/)).toBeVisible();
+
+  // 6. Acceptance: requested here, approved by the other owner in their own session.
+  const panel = page.getByRole("region", { name: "Acceptance and approvals" });
+  await panel.getByRole("button", { name: "Request acceptance" }).click();
+  const request = panel.getByRole("form", { name: "Request acceptance" });
+  await request
+    .getByLabel(/^Rationale/)
+    .fill("The residual risk is within appetite after testing.");
+  await request.getByLabel(/^Expires on/).fill(day(90));
+  await request.getByLabel(/^Approver/).selectOption({ index: 1 });
+  await request.getByRole("button", { name: "Send request" }).click();
+  await expect(panel.getByText("Acceptance requested").first()).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Approve acceptance" })).toHaveCount(0);
+
+  const other = await browser.newContext();
+  const approver = await other.newPage();
+  await approver.goto("/");
+  await approver.getByLabel(/Email/).fill(MEMBER_EMAIL);
+  await approver.getByLabel(/Password/).fill(PASSWORD);
+  await approver.getByRole("button", { name: "Sign in" }).click();
+  await expect(approver.getByRole("heading", { name: "Overview" })).toBeVisible();
+  await approver.goto(riskUrl);
+  const theirPanel = approver.getByRole("region", { name: "Acceptance and approvals" });
+  await theirPanel.getByRole("button", { name: "Approve acceptance" }).click();
+  await expect(theirPanel.getByText(/^.?Accepted$/).first()).toBeVisible();
+  await other.close();
+  await page.reload();
+  await expect(panel.getByText(/^.?Accepted$/).first()).toBeVisible();
+  await shot(page, "risk-detail");
+
+  // 7. Reports reflect the records just made.
+  await page.getByRole("link", { name: "Overview", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Key figures" })).toBeVisible();
+  await shot(page, "overview");
+  await page.getByRole("link", { name: "Reports", exact: true }).click();
+  const csvHref =
+    (await page
+      .getByRole("region", { name: "Risk register" })
+      .getByRole("link", { name: "Download CSV" })
+      .getAttribute("href")) ?? "";
+  // The register row carries the derived state: a supported reduction and an active acceptance.
+  const csv = await (await page.request.get(csvHref)).text();
+  const [header = "", ...lines] = csv.split("\r\n");
+  const columns = header.split(",").map((c) => c.replaceAll('"', ""));
+  const row = (lines.find((l) => l.includes(`payments ${tag}`)) ?? "").split('","');
+  expect(row[columns.indexOf("reduction")]).toBe("supported");
+  expect(row[columns.indexOf("acceptance")]).toBe("active");
+  const mdHref =
+    (await page
+      .getByRole("region", { name: "Executive report" })
+      .getByRole("link", { name: "Download Markdown" })
+      .getAttribute("href")) ?? "";
+  const md = await (await page.request.get(mdHref)).text();
+  expect(md).toContain("# Executive risk and control assurance report");
+  expect(md).toContain(JOURNEY_WORKSPACE);
+  await shot(page, "reports");
+
+  // 8. Delete the workspace: server dry run, typed name, then gone for everyone.
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
+  await page.getByRole("button", { name: "Preview deletion" }).click();
+  const dialog = page.getByRole("dialog");
+  const impact = dialog.getByLabel("What will be deleted");
+  await expect(impact.getByText("Risks", { exact: true })).toBeVisible();
+  await expect(impact.getByText("Evidence versions")).toBeVisible();
+  await expect(dialog.getByText(/audit trail, including this deletion, is kept/)).toBeVisible();
+  await shot(page, "workspace-deletion", dialog);
+  const confirm = dialog.getByRole("button", { name: "Delete workspace" });
+  await dialog.getByLabel(/to confirm/).fill(JOURNEY_WORKSPACE.toUpperCase());
+  await expect(confirm).toBeDisabled();
+  await dialog.getByLabel(/to confirm/).fill(JOURNEY_WORKSPACE);
+  await confirm.click();
+  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+  const remaining = (await (await page.request.get("/api/workspaces")).json()) as {
+    name: string;
+  }[];
+  expect(remaining.map((w) => w.name)).not.toContain(JOURNEY_WORKSPACE);
+  const riskId = riskUrl.split("/").pop() ?? "";
+  for (const url of [
+    `/api/workspaces/${journeyId}`,
+    `/api/workspaces/${journeyId}/risks/${riskId}`,
+  ]) {
+    expect((await page.request.get(url)).status()).toBe(404);
+  }
+});

@@ -433,6 +433,8 @@ test("accept a risk with an independent approver, supersede it, validate a remed
     await rateForm.getByLabel(/^Impact/).selectOption("4");
     await rateForm.getByLabel(/^Rationale/).fill(`Rated ${kind} in the M6 journey workshop.`);
     await rateForm.getByRole("button", { name: "Add rating" }).click();
+    // The form clears once the rating is saved. Filling it again before then loses the text.
+    await expect(rateForm.getByLabel(/^Rationale/)).toHaveValue("");
   }
   await rate("inherent", "4");
   await rate("residual", "2");
@@ -738,6 +740,8 @@ test("full journey: register, evidence, assessment, accepted residual, report, w
     await rateForm.getByLabel(/^Impact/).selectOption("4");
     await rateForm.getByLabel(/^Rationale/).fill(why);
     await rateForm.getByRole("button", { name: "Add rating" }).click();
+    // The form clears once the rating is saved. Filling it again before then loses the text.
+    await expect(rateForm.getByLabel(/^Rationale/)).toHaveValue("");
   }
   await rate("inherent", "4", "Payment IDs are sequential and probed daily by scanners.");
   await expect(
